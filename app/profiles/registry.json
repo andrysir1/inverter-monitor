@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "registry_version": "1.0.0",
+
+  "providers": {
+    "dessmonitor": {
+      "name": "DESSMonitor",
+      "enabled": true
+    }
+  },
+
+  "profiles": [
+    {
+      "profile_id": "anenji_4_2kw_24v",
+      "profile_version": "1.0.0",
+      "path": "anenji/4_2kw_24v.json",
+      "enabled": true,
+
+      "manufacturer": "ANENJI",
+      "model": "4.2 kW 24 V",
+      "device_type": "hybrid_inverter",
+
+      "match": {
+        "provider": "dessmonitor",
+        "device_codes": [2376]
+      },
+
+      "protocol": "modbus_rtu",
+      "protocol_variant": "smg2",
+
+      "verification": {
+        "required": true,
+        "read_only": true,
+        "function_code": 3,
+        "start_register": 201,
+        "register_count": 31,
+        "expected_data_bytes": 62,
+        "validate_crc": true,
+        "validate_device_address": true
+      },
+
+      "compatibility": {
+        "status": "tested_on_one_device",
+        "automatic_candidate_selection": true,
+        "automatic_control": false
+      }
+    }
+  ],
+
+  "discovery": {
+    "automatic_matching": true,
+    "require_read_verification": true,
+    "allow_manual_selection": true,
+    "allow_unknown_devices": false,
+    "allow_write_during_discovery": false
+  }
+}
