@@ -4,6 +4,7 @@ import os
 from datetime import datetime, timezone
 
 from app.modbus import modbus
+from app.database import database
 
 
 class InverterPoller:
@@ -23,6 +24,9 @@ class InverterPoller:
         self.successful_requests = 0
         self.failed_requests = 0
         self.consecutive_errors = 0
+
+        self.saved_records = 0
+        self.database_errors = 0
 
         self.last_success = None
         self.last_error = None
@@ -58,10 +62,35 @@ class InverterPoller:
                     f"Grid={data['grid_power']} W | "
                     f"Load={data['load_power']} W | "
                     f"Battery={data['battery_power']} W | "
-                    f"Battery V={data['battery_voltage']} | "
                     f"Response={data['response_ms']} ms",
                     flush=True
                 )
+
+                try:
+
+                    await database.connect()
+                    await database.save(data)
+
+                    self.saved_records += 1
+
+                    print(
+                        f"Database saved: "
+                        f"{self.saved_records}",
+                        flush=True
+                    )
+
+                except asyncio.CancelledError:
+                    raise
+
+                except Exception as error:
+
+                    self.database_errors += 1
+
+                    print(
+                        "Database write error:",
+                        type(error).__name__,
+                        flush=True
+                    )
 
             except asyncio.CancelledError:
                 raise
@@ -127,6 +156,8 @@ class InverterPoller:
             "successful_requests": self.successful_requests,
             "failed_requests": self.failed_requests,
             "consecutive_errors": self.consecutive_errors,
+            "saved_records": self.saved_records,
+            "database_errors": self.database_errors,
             "last_success": self.last_success,
             "last_error": self.last_error
         }
