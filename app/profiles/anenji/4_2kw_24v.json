@@ -1,0 +1,210 @@
+{
+  "profile_id": "anenji_4_2kw_24v",
+  "profile_version": "1.0.0",
+  "manufacturer": "ANENJI",
+  "model": "4.2 kW 24 V",
+  "device_type": "hybrid_inverter",
+  "rated_power_w": 4200,
+  "nominal_battery_voltage": 24,
+  "cloud": "dessmonitor",
+  "device_code": 2376,
+  "protocol": "modbus_rtu",
+  "protocol_variant": "smg2",
+  "poll_interval_seconds": 10,
+  "compatibility": "tested_on_one_device",
+
+  "reading": {
+    "function_code": 3,
+    "start_register": 201,
+    "register_count": 31,
+    "crc": "modbus",
+    "byte_order": "big"
+  },
+
+  "registers": {
+    "operating_mode": {
+      "address": 201,
+      "type": "uint16",
+      "values": {
+        "0": "power_on",
+        "1": "standby",
+        "2": "mains",
+        "3": "off_grid",
+        "4": "bypass",
+        "5": "charging",
+        "6": "fault"
+      }
+    },
+
+    "grid_voltage": {
+      "address": 202,
+      "type": "uint16",
+      "scale": 0.1,
+      "unit": "V"
+    },
+
+    "grid_frequency": {
+      "address": 203,
+      "type": "uint16",
+      "scale": 0.01,
+      "unit": "Hz"
+    },
+
+    "grid_power": {
+      "address": 204,
+      "type": "int16",
+      "scale": 1,
+      "unit": "W"
+    },
+
+    "inverter_voltage": {
+      "address": 205,
+      "type": "uint16",
+      "scale": 0.1,
+      "unit": "V"
+    },
+
+    "inverter_current": {
+      "address": 206,
+      "type": "int16",
+      "scale": 0.1,
+      "unit": "A"
+    },
+
+    "inverter_frequency": {
+      "address": 207,
+      "type": "uint16",
+      "scale": 0.01,
+      "unit": "Hz"
+    },
+
+    "inverter_power": {
+      "address": 208,
+      "type": "uint16",
+      "scale": 1,
+      "unit": "W"
+    },
+
+    "output_voltage": {
+      "address": 210,
+      "type": "uint16",
+      "scale": 0.1,
+      "unit": "V"
+    },
+
+    "output_current": {
+      "address": 211,
+      "type": "int16",
+      "scale": 0.1,
+      "unit": "A"
+    },
+
+    "output_frequency": {
+      "address": 212,
+      "type": "uint16",
+      "scale": 0.01,
+      "unit": "Hz"
+    },
+
+    "load_power": {
+      "address": 213,
+      "type": "uint16",
+      "scale": 1,
+      "unit": "W"
+    },
+
+    "battery_voltage": {
+      "address": 215,
+      "type": "uint16",
+      "scale": 0.1,
+      "unit": "V"
+    },
+
+    "battery_current": {
+      "address": 216,
+      "type": "int16",
+      "scale": 0.1,
+      "unit": "A"
+    },
+
+    "battery_power": {
+      "address": 217,
+      "type": "int16",
+      "scale": 1,
+      "unit": "W"
+    },
+
+    "solar_voltage": {
+      "address": 219,
+      "type": "uint16",
+      "scale": 0.1,
+      "unit": "V"
+    },
+
+    "solar_current": {
+      "address": 220,
+      "type": "uint16",
+      "scale": 0.1,
+      "unit": "A"
+    },
+
+    "solar_power": {
+      "address": 223,
+      "type": "uint16",
+      "scale": 1,
+      "unit": "W"
+    },
+
+    "load_percent": {
+      "address": 225,
+      "type": "uint16",
+      "scale": 1,
+      "unit": "%"
+    },
+
+    "dc_temperature": {
+      "address": 226,
+      "type": "int16",
+      "scale": 1,
+      "unit": "C"
+    },
+
+    "inverter_temperature": {
+      "address": 227,
+      "type": "int16",
+      "scale": 1,
+      "unit": "C"
+    }
+  },
+
+  "battery": {
+    "positive_power": "charging",
+    "negative_power": "discharging",
+    "soc_available": false
+  },
+
+  "control": {
+    "enabled": false,
+    "transport": "dessmonitor_web_api",
+    "output_priority": {
+      "field_id": "bse_eybond_ctrl_49",
+      "read_field_id": "sy_eybond_read_49",
+      "values": {
+        "SBU": 2,
+        "SUB": 3
+      },
+      "verify_after_write": true
+    }
+  },
+
+  "capabilities": {
+    "live_monitoring": true,
+    "solar_statistics": true,
+    "grid_statistics": true,
+    "load_statistics": true,
+    "battery_statistics": true,
+    "temperature_monitoring": true,
+    "energy_counters": false,
+    "output_priority_control": true
+  }
+}
