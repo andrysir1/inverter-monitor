@@ -1,11 +1,10 @@
-import json
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
 from app.poller import poller
 from app.database import database
-from app.statistics import statistics
+from app.settings import settings
 
 
 @asynccontextmanager
@@ -16,6 +15,8 @@ async def lifespan(app: FastAPI):
     try:
         await database.connect()
 
+        await settings.create_tables()
+
         count = await database.count()
 
         print(
@@ -23,22 +24,14 @@ async def lifespan(app: FastAPI):
             flush=True
         )
 
-        result = await statistics.today()
-
-        print("Statistics test: OK", flush=True)
-
         print(
-            json.dumps(
-                result,
-                indent=2,
-                ensure_ascii=False
-            ),
+            "User settings initialized: OK",
             flush=True
         )
 
     except Exception as error:
         print(
-            "Startup test error:",
+            "Database startup error:",
             type(error).__name__,
             flush=True
         )
@@ -55,7 +48,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Inverter Monitor",
-    version="0.7.0",
+    version="0.8.0",
     lifespan=lifespan
 )
 
@@ -65,7 +58,7 @@ def home():
     return {
         "application": "Inverter Monitor",
         "status": "online",
-        "version": "0.7.0"
+        "version": "0.8.0"
     }
 
 
