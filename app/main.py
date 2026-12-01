@@ -11,6 +11,7 @@ from app.users import users
 from app.statistics import statistics
 from app.security import require_user
 from app.dashboard import dashboard_page
+from app.profile_loader import profile_loader
 
 
 @asynccontextmanager
@@ -48,6 +49,49 @@ async def lifespan(app: FastAPI):
             flush=True
         )
 
+    try:
+
+        profile_loader.load()
+
+        candidates = profile_loader.find_candidates(
+            provider="dessmonitor",
+            device_code=2376,
+            manufacturer="ANENJI",
+            model="4.2 kW 24 V"
+        )
+
+        for candidate in candidates:
+
+            print(
+                "Profile candidate:",
+                candidate["profile_id"],
+                "| Protocol:",
+                candidate["protocol"],
+                "| Score:",
+                candidate["score"],
+                flush=True
+            )
+
+        if candidates:
+            print(
+                "Profile matching test: OK",
+                flush=True
+            )
+        else:
+            print(
+                "Profile matching test: NO MATCH",
+                flush=True
+            )
+
+    except Exception as error:
+
+        print(
+            "Profile library error:",
+            type(error).__name__,
+            str(error),
+            flush=True
+        )
+
     await poller.start()
 
     try:
@@ -60,7 +104,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Inverter Monitor",
-    version="0.10.0",
+    version="0.11.0",
     lifespan=lifespan,
     docs_url=None,
     redoc_url=None,
