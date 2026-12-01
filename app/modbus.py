@@ -1,8 +1,12 @@
 import os
 import time
+import math
 from datetime import datetime, timezone
 
 from app.dess import dess
+from app.profile_loader import profile_loader
+from app.protocols.modbus_rtu import modbus_rtu
+from app.profile_verifier import profile_verifier
 
 
 class ModbusClient:
@@ -12,6 +16,12 @@ class ModbusClient:
         self.sn = os.getenv("DESS_SN", "")
         self.devcode = os.getenv("DESS_DEVCODE", "2376")
         self.devaddr = int(os.getenv("DESS_DEVADDR", "1"))
+
+        self.test_limit = 30
+        self.test_count = 0
+        self.test_success = 0
+        self.test_failed = 0
+        self.test_review = 0
 
     @staticmethod
     def crc16(data):
@@ -98,6 +108,174 @@ class ModbusClient:
 
         return registers
 
+    def compare_decoders(
+        self,
+        command,
+        hex_data,
+        legacy_data
+    ):
+
+        if self.test_count >= self.test_limit:
+            return
+
+        self.test_count += 1
+
+        try:
+
+            profile = profile_loader.get_profile(
+                "anenji_4_2kw_24v"
+            )
+
+            if profile is None:
+                raise RuntimeError("Test profile missing")
+
+            new_command = modbus_rtu.build_command(
+                self.devaddr,
+                profile
+            )
+
+            if bytes.fromhex(command) != bytes.fromhex(new_command):
+                raise RuntimeError("Command mismatch")
+
+            verification = profile_verifier.verify(
+                hex_data,
+                self.devaddr,
+                profile
+            )
+
+            new_data = verification["data"]
+
+            if new_data is None:
+                raise RuntimeError(
+                    "; ".join(verification["errors"])
+                    or "Universal decoding failed"
+                )
+
+            mode_mapping = {
+                "power_on": "Power On",
+                "standby": "Standby",
+                "mains": "Mains",
+                "off_grid": "Off-Grid",
+                "bypass": "Bypass",
+                "charging": "Charging",
+                "fault": "Fault"
+            }
+
+            new_data["operating_mode"] = mode_mapping.get(
+                new_data.get("operating_mode"),
+                "Unknown"
+            )
+
+            fields = [
+                "operating_mode",
+                "grid_voltage",
+                "grid_frequency",
+                "grid_power",
+                "output_voltage",
+                "output_frequency",
+                "load_power",
+                "load_percent",
+                "battery_voltage",
+                "battery_current",
+                "battery_power",
+                "battery_charge_power",
+                "battery_discharge_power",
+                "solar_voltage",
+                "solar_current",
+                "solar_power",
+                "dc_temperature",
+                "inverter_temperature",
+                "balance_power"
+            ]
+
+            differences = []
+
+            for field in fields:
+
+                old_value = legacy_data.get(field)
+                new_value = new_data.get(field)
+
+                if (
+                    isinstance(old_value, (int, float))
+                    and isinstance(new_value, (int, float))
+                ):
+
+                    equal = math.isclose(
+                        old_value,
+                        new_value,
+                        rel_tol=0,
+                        abs_tol=0.000001
+                    )
+
+                else:
+                    equal = old_value == new_value
+
+                if not equal:
+
+                    differences.append(
+                        f"{field}: old={old_value}, "
+                        f"new={new_value}"
+                    )
+
+            if differences:
+
+                self.test_failed += 1
+
+                print(
+                    f"Decoder test {self.test_count}/"
+                    f"{self.test_limit}: MISMATCH | "
+                    + "; ".join(differences),
+                    flush=True
+                )
+
+            elif verification["status"] != "verified":
+
+                self.test_review += 1
+
+                print(
+                    f"Decoder test {self.test_count}/"
+                    f"{self.test_limit}: REVIEW | "
+                    + "; ".join(
+                        verification["errors"]
+                        + verification["warnings"]
+                    ),
+                    flush=True
+                )
+
+            else:
+
+                self.test_success += 1
+
+                print(
+                    f"Decoder test {self.test_count}/"
+                    f"{self.test_limit}: OK | "
+                    f"{len(fields)} fields matched | "
+                    "Command matched | Profile verified",
+                    flush=True
+                )
+
+        except Exception as error:
+
+            self.test_failed += 1
+
+            print(
+                f"Decoder test {self.test_count}/"
+                f"{self.test_limit}: ERROR | "
+                f"{type(error).__name__}: {error}",
+                flush=True
+            )
+
+        if self.test_count == self.test_limit:
+
+            print(
+                "DECODER TEST COMPLETE | "
+                f"Total={self.test_count} | "
+                f"Passed={self.test_success} | "
+                f"Failed={self.test_failed} | "
+                f"Review={self.test_review}",
+                flush=True
+            )
+
     async def read(self):
 
         if not self.pn or not self.sn:
@@ -126,7 +304,9 @@ class ModbusClient:
         if not isinstance(result, dict):
             raise RuntimeError("Invalid device response")
 
-        r = self.decode(result.get("dat"))
+        hex_data = result.get("dat")
+
+        r = self.decode(hex_data)
 
         battery_power = self.signed(r[217])
         grid_power = self.signed(r[204])
@@ -143,7 +323,7 @@ class ModbusClient:
             6: "Fault"
         }
 
-        return {
+        data = {
             "timestamp": datetime.now(
                 timezone.utc
             ).isoformat(),
@@ -189,6 +369,14 @@ class ModbusClient:
                 - battery_power
             )
         }
+
+        self.compare_decoders(
+            command,
+            hex_data,
+            data
+        )
+
+        return data
 
 
 modbus = ModbusClient()
