@@ -1,55 +1,26 @@
-import json
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.dess import dess
-from app.modbus import modbus
+from app.poller import poller
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 
+    print("Inverter Monitor starting", flush=True)
+
+    await poller.start()
+
     try:
-        result = await dess.test_connection()
-
-        print("DESS connection: OK", flush=True)
-
-        print(
-            "Expires in:",
-            result["expires_in"],
-            "seconds",
-            flush=True
-        )
-
-        print("Starting Modbus test", flush=True)
-
-        data = await modbus.read()
-
-        print("Modbus read: OK", flush=True)
-
-        print(
-            json.dumps(
-                data,
-                indent=2,
-                ensure_ascii=False
-            ),
-            flush=True
-        )
-
-    except Exception as error:
-        print(
-            "Inverter test error:",
-            str(error),
-            flush=True
-        )
-
-    yield
+        yield
+    finally:
+        await poller.stop()
 
 
 app = FastAPI(
     title="Inverter Monitor",
-    version="0.3.0",
+    version="0.4.0",
     lifespan=lifespan
 )
 
@@ -59,7 +30,7 @@ def home():
     return {
         "application": "Inverter Monitor",
         "status": "online",
-        "version": "0.3.0"
+        "version": "0.4.0"
     }
 
 
