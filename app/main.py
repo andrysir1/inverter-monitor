@@ -14,27 +14,139 @@ from app.dashboard import dashboard_page
 from app.profile_loader import profile_loader
 
 
+def initialize_clouds():
+
+    from app.clouds.loader import cloud_loader
+
+    count = cloud_loader.load()
+
+    if count == 0:
+        raise RuntimeError(
+            "No cloud providers loaded"
+        )
+
+    providers = cloud_loader.list_providers(
+        available_only=False
+    )
+
+    for provider in providers:
+
+        print(
+            "Available cloud adapter: "
+            + provider["provider_id"],
+            flush=True
+        )
+
+    print(
+        "Cloud registry initialization: OK",
+        flush=True
+    )
+
+    return cloud_loader
+
+
+async def test_cloud_instances(cloud_loader):
+
+    first = None
+    second = None
+
+    try:
+
+        first = cloud_loader.create_provider(
+            "dessmonitor",
+            username="test_account_1"
+        )
+
+        second = cloud_loader.create_provider(
+            "dessmonitor",
+            username="test_account_2"
+        )
+
+        if first is second:
+            raise RuntimeError(
+                "Cloud instances are shared"
+            )
+
+        if first.username == second.username:
+            raise RuntimeError(
+                "Cloud account isolation failed"
+            )
+
+        if first.auth_lock is second.auth_lock:
+            raise RuntimeError(
+                "Cloud authentication lock shared"
+            )
+
+        if first.request_lock is second.request_lock:
+            raise RuntimeError(
+                "Cloud request lock shared"
+            )
+
+        if (
+            first.token is not None
+            or second.token is not None
+        ):
+            raise RuntimeError(
+                "Unexpected cloud authorization"
+            )
+
+        config = cloud_loader.get_provider_config(
+            "dessmonitor"
+        )
+
+        info = first.get_provider_info()
+
+        for field in [
+            "provider_id",
+            "provider_name",
+            "provider_version"
+        ]:
+
+            if info[field] != config[field]:
+                raise RuntimeError(
+                    "Cloud configuration mismatch"
+                )
+
+        print(
+            "Cloud configuration test: OK",
+            flush=True
+        )
+
+        print(
+            "Cloud instance isolation test: OK",
+            flush=True
+        )
+
+        print(
+            "Cloud adapter initialization test: OK",
+            flush=True
+        )
+
+    finally:
+
+        if first is not None:
+            await first.close()
+
+        if second is not None:
+            await second.close()
+
+
 def initialize_protocols():
 
     from app.protocols.loader import protocol_loader
 
-    protocols = protocol_loader.load()
+    count = protocol_loader.load()
 
-    if not protocols:
-
+    if count == 0:
         raise RuntimeError(
-            "No enabled protocols"
+            "No protocols loaded"
         )
 
-    for info in protocols:
+    for protocol in protocol_loader.list_protocols():
 
         print(
-            "Available protocol:",
-            info["protocol_id"],
-            "| Name:",
-            info["protocol_name"],
-            "| Version:",
-            info["protocol_version"],
+            "Available protocol: "
+            + protocol["protocol_id"],
             flush=True
         )
 
@@ -46,33 +158,26 @@ def test_protocol_matching(
     protocol_loader
 ):
 
-    if not candidates:
-
-        raise RuntimeError(
-            "No matching device profiles"
-        )
-
     for candidate in candidates:
 
         profile = profile_loader.get_profile(
             candidate["profile_id"]
         )
 
-        if profile is None:
-
-            raise RuntimeError(
-                "Device profile missing"
-            )
-
         protocol = protocol_loader.get_protocol(
             profile["protocol"]
         )
 
+        if protocol is None:
+            raise RuntimeError(
+                "Profile protocol missing"
+            )
+
         print(
-            "Profile protocol:",
-            profile["profile_id"],
-            "->",
-            protocol.protocol_id,
+            "Profile protocol match: "
+            + candidate["profile_id"]
+            + " -> "
+            + protocol.protocol_id,
             flush=True
         )
 
@@ -105,7 +210,6 @@ def test_universal_command(
     )
 
     if not commands:
-
         raise RuntimeError(
             "No read commands generated"
         )
@@ -119,18 +223,17 @@ def test_universal_command(
         )
 
         if command.read_only is not True:
-
             raise RuntimeError(
-                "Non-read command rejected"
+                "Unsafe test command"
             )
 
         print(
-            "Universal command:",
-            command.operation,
-            "| Protocol:",
-            command.protocol_id,
-            "| Payload:",
-            command.payload.hex(" ").upper(),
+            "Universal command: "
+            + command.operation
+            + " | "
+            + command.protocol_id
+            + " | "
+            + command.payload.hex(" ").upper(),
             flush=True
         )
 
@@ -143,41 +246,52 @@ def test_universal_command(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 
-    print("Inverter Monitor starting", flush=True)
+    print(
+        "Inverter Monitor v0.13.0 starting",
+        flush=True
+    )
 
     try:
 
         await database.connect()
 
         await settings.create_tables()
+
         await users.create_tables()
 
         count = await database.count()
 
         print(
-            f"Existing database records: {count}",
-            flush=True
-        )
-
-        print(
-            "User settings initialized: OK",
-            flush=True
-        )
-
-        print(
-            "User accounts initialized: OK",
+            f"Database connected. Existing records: {count}",
             flush=True
         )
 
     except Exception as error:
 
         print(
-            "Database startup error:",
-            type(error).__name__,
+            "Database initialization error: "
+            + type(error).__name__,
+            flush=True
+        )
+
+    try:
+
+        cloud_loader = initialize_clouds()
+
+        await test_cloud_instances(
+            cloud_loader
+        )
+
+    except Exception as error:
+
+        print(
+            "Cloud initialization error: "
+            + type(error).__name__,
             flush=True
         )
 
     protocol_loader = None
+    candidates = []
 
     try:
 
@@ -186,13 +300,10 @@ async def lifespan(app: FastAPI):
     except Exception as error:
 
         print(
-            "Protocol library error:",
-            type(error).__name__,
-            str(error),
+            "Protocol initialization error: "
+            + type(error).__name__,
             flush=True
         )
-
-    candidates = []
 
     try:
 
@@ -208,12 +319,10 @@ async def lifespan(app: FastAPI):
         for candidate in candidates:
 
             print(
-                "Profile candidate:",
-                candidate["profile_id"],
-                "| Protocol:",
-                candidate["protocol"],
-                "| Score:",
-                candidate["score"],
+                "Profile candidate: "
+                + candidate["profile_id"]
+                + " | Score: "
+                + str(candidate["score"]),
                 flush=True
             )
 
@@ -224,19 +333,11 @@ async def lifespan(app: FastAPI):
                 flush=True
             )
 
-        else:
-
-            print(
-                "Profile matching test: NO MATCH",
-                flush=True
-            )
-
     except Exception as error:
 
         print(
-            "Profile library error:",
-            type(error).__name__,
-            str(error),
+            "Profile initialization error: "
+            + type(error).__name__,
             flush=True
         )
 
@@ -257,27 +358,32 @@ async def lifespan(app: FastAPI):
         except Exception as error:
 
             print(
-                "Universal protocol test error:",
-                type(error).__name__,
-                str(error),
+                "Universal protocol test error: "
+                + type(error).__name__,
                 flush=True
             )
 
-    await poller.start()
-
     try:
+
+        await poller.start()
 
         yield
 
     finally:
 
         await poller.stop()
+
         await database.close()
+
+        print(
+            "Inverter Monitor stopped",
+            flush=True
+        )
 
 
 app = FastAPI(
     title="Inverter Monitor",
-    version="0.12.0",
+    version="0.13.0",
     lifespan=lifespan,
     docs_url=None,
     redoc_url=None,
@@ -286,15 +392,19 @@ app = FastAPI(
 
 
 @app.get("/")
-def home(user=Depends(require_user)):
+async def dashboard(
+    user=Depends(require_user)
+):
 
     return dashboard_page()
 
 
 @app.get("/health")
-def health():
+async def health():
 
-    return {"status": "ok"}
+    return {
+        "status": "ok"
+    }
 
 
 @app.get("/api/temporary/live")
@@ -302,11 +412,13 @@ async def temporary_live(
     user=Depends(require_user)
 ):
 
-    if poller.latest is None:
+    latest = poller.latest
+
+    if latest is None:
 
         raise HTTPException(
             status_code=503,
-            detail="Waiting for inverter data"
+            detail="Measurements not available"
         )
 
     fields = [
@@ -329,14 +441,16 @@ async def temporary_live(
         "dc_temperature"
     ]
 
-    data = {
-        field: poller.latest.get(field)
+    result = {
+        field: latest.get(field)
         for field in fields
     }
 
     return JSONResponse(
-        content=jsonable_encoder(data),
-        headers={"Cache-Control": "no-store"}
+        content=jsonable_encoder(result),
+        headers={
+            "Cache-Control": "no-store"
+        }
     )
 
 
@@ -349,20 +463,16 @@ async def temporary_statistics(
 
         result = await statistics.today()
 
-    except Exception as error:
-
-        print(
-            "Statistics error:",
-            type(error).__name__,
-            flush=True
+        return JSONResponse(
+            content=jsonable_encoder(result),
+            headers={
+                "Cache-Control": "no-store"
+            }
         )
+
+    except Exception:
 
         raise HTTPException(
             status_code=503,
-            detail="Statistics unavailable"
-        )
-
-    return JSONResponse(
-        content=jsonable_encoder(result),
-        headers={"Cache-Control": "no-store"}
-    )
+            detail="Statistics temporarily unavailable"
+        ) from None
