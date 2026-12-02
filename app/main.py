@@ -1062,11 +1062,40 @@ async def run_live_device_test():
         return False
 
 
+async def run_device_storage_test():
+
+    try:
+        from app.devices.storage_test import device_storage_test
+
+        result = await asyncio.wait_for(
+            device_storage_test.run(),
+            timeout=60
+        )
+
+        if result.get("status") == "passed":
+            print("DEVICE STORAGE STARTUP TEST: PASSED", flush=True)
+            return True
+
+        print("DEVICE STORAGE STARTUP TEST: REVIEW REQUIRED", flush=True)
+
+    except asyncio.TimeoutError:
+        print("DEVICE STORAGE STARTUP TEST: TIMEOUT", flush=True)
+
+    except Exception as error:
+        print(
+            "DEVICE STORAGE STARTUP TEST ERROR: "
+            + type(error).__name__,
+            flush=True
+        )
+
+    return False
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 
     print(
-        "Inverter Monitor v0.18.0 starting",
+        "Inverter Monitor v0.19.0 starting",
         flush=True
     )
 
@@ -1101,6 +1130,8 @@ async def lifespan(app: FastAPI):
             + type(error).__name__,
             flush=True
         )
+
+    await run_device_storage_test()
 
     try:
 
@@ -1298,7 +1329,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Inverter Monitor",
-    version="0.18.0",
+    version="0.19.0",
     lifespan=lifespan,
     docs_url=None,
     redoc_url=None,
