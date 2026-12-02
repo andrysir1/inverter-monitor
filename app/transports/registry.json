@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "registry_version": "1.0.0",
+
+  "transports": [
+    {
+      "transport_id": "http",
+      "transport_name": "HTTP / HTTPS",
+      "transport_version": "1.0.0",
+
+      "module": "app.transports.http",
+      "class": "HTTPTransport",
+
+      "enabled": true,
+
+      "connection_types": [
+        "http",
+        "https"
+      ],
+
+      "connection_parameters": {
+        "fields": [
+          {
+            "id": "url",
+            "type": "url",
+            "required": true,
+            "secret": false,
+            "user_editable": false
+          },
+          {
+            "id": "allow_http",
+            "type": "boolean",
+            "required": false,
+            "default": false,
+            "secret": false,
+            "user_editable": false
+          }
+        ]
+      },
+
+      "capabilities": {
+        "request_response": true,
+        "binary_exchange": true,
+        "persistent_connection": true,
+        "streaming": false,
+        "publish_subscribe": false,
+        "encryption": true,
+        "authentication": true,
+        "automatic_reconnect": false,
+        "local_connection": true,
+        "remote_connection": true
+      },
+
+      "defaults": {
+        "timeout_seconds": 20,
+        "maximum_timeout_seconds": 300,
+        "keepalive_seconds": 30
+      },
+
+      "security": {
+        "https_preferred": true,
+        "allow_http_by_default": false,
+        "verify_tls": true,
+        "allow_redirects": false,
+        "allow_credentials_in_url": false,
+        "allow_user_defined_endpoints": false,
+        "log_sensitive_data": false
+      },
+
+      "compatibility": {
+        "status": "development",
+        "protocol_independent": true,
+        "provider_independent": true,
+        "gateway_independent": true
+      }
+    }
+  ],
+
+  "loading": {
+    "automatic": true,
+    "validate_interface": true,
+    "validate_version": true,
+    "reject_duplicates": true,
+    "allow_external_modules": false
+  }
+}
