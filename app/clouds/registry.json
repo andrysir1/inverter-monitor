@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "registry_version": "1.0.0",
+
+  "providers": [
+    {
+      "provider_id": "dessmonitor",
+      "provider_name": "DESSMonitor",
+      "provider_version": "1.0.0",
+
+      "module": "app.clouds.dessmonitor",
+      "class": "DessMonitorProvider",
+
+      "enabled": true,
+      "available_for_users": false,
+
+      "authentication": {
+        "type": "username_password",
+
+        "fields": [
+          {
+            "id": "username",
+            "label_key": "cloud.username",
+            "type": "text",
+            "required": true,
+            "secret": false
+          },
+          {
+            "id": "password",
+            "label_key": "cloud.password",
+            "type": "password",
+            "required": true,
+            "secret": true
+          }
+        ]
+      },
+
+      "capabilities": {
+        "authentication": true,
+        "connection_test": true,
+        "device_discovery": false,
+        "gateway_discovery": false,
+        "binary_exchange": true,
+        "live_monitoring": true,
+        "historical_data": false,
+        "device_control": false,
+        "multiple_devices": null,
+        "multiple_gateways": null
+      },
+
+      "compatibility": {
+        "status": "development",
+        "protocol_independent": true,
+        "gateway_independent": true
+      }
+    }
+  ],
+
+  "loading": {
+    "automatic": true,
+    "validate_interface": true,
+    "validate_version": true,
+    "reject_duplicates": true,
+    "allow_external_modules": false
+  }
+}
