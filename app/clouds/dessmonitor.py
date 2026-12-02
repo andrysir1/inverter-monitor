@@ -275,11 +275,59 @@ class DessMonitorProvider(CloudProvider):
             "DESS device discovery requires API verification"
         )
 
-    async def read_device(
+    @staticmethod
+    def encode_payload(payload):
+
+        if not isinstance(payload, bytes):
+
+            raise CloudResponseError(
+                "Invalid command payload type"
+            )
+
+        if not payload:
+
+            raise CloudResponseError(
+                "Empty command payload"
+            )
+
+        return payload.hex(" ").upper()
+
+    @staticmethod
+    def decode_payload(payload):
+
+        if (
+            not isinstance(payload, str)
+            or not payload.strip()
+            or payload.strip().lower() == "null"
+        ):
+
+            raise CloudResponseError(
+                "No device response"
+            )
+
+        try:
+
+            result = bytes.fromhex(payload)
+
+        except ValueError:
+
+            raise CloudResponseError(
+                "Invalid cloud response encoding"
+            ) from None
+
+        if not result:
+
+            raise CloudResponseError(
+                "Empty device response"
+            )
+
+        return result
+
+    async def exchange(
         self,
         device: CloudDevice,
-        command: str
-    ):
+        payload: bytes
+    ) -> bytes:
 
         self.validate_device(device)
 
@@ -289,71 +337,13 @@ class DessMonitorProvider(CloudProvider):
                 "Device identifiers missing"
             )
 
-        try:
-
-            frame = bytes.fromhex(command)
-
-        except (ValueError, TypeError):
-
-            raise CloudResponseError(
-                "Invalid device command"
-            ) from None
-
-        if len(frame) != 8:
-
-            raise CloudResponseError(
-                "Invalid Modbus request length"
-            )
-
-        if frame[0] != device.device_address:
-
-            raise CloudResponseError(
-                "Device address mismatch"
-            )
-
-        if frame[1] not in (3, 4):
-
-            raise CloudResponseError(
-                "Only read commands allowed"
-            )
-
-        start = int.from_bytes(
-            frame[2:4], "big"
-        )
-
-        count = int.from_bytes(
-            frame[4:6], "big"
-        )
-
-        if not 1 <= count <= 125:
-
-            raise CloudResponseError(
-                "Invalid register count"
-            )
-
-        if start + count > 65536:
-
-            raise CloudResponseError(
-                "Invalid register range"
-            )
-
-        from app.protocols.modbus_rtu import modbus_rtu
-
-        received_crc = int.from_bytes(
-            frame[-2:], "little"
-        )
-
-        if received_crc != modbus_rtu.crc16(frame[:-2]):
-
-            raise CloudResponseError(
-                "Invalid command CRC"
-            )
+        command = self.encode_payload(payload)
 
         result = await self.request(
             "sendCmdToDevice",
             {
                 "source": "1",
-                "cmd": frame.hex(" ").upper(),
+                "cmd": command,
                 "devaddr": str(device.device_address),
                 "devcode": str(device.device_code),
                 "pn": device.pn,
@@ -367,19 +357,22 @@ class DessMonitorProvider(CloudProvider):
                 "Invalid device response"
             )
 
-        data = result.get("dat")
+        return self.decode_payload(
+            result.get("dat")
+        )
 
-        if (
-            not isinstance(data, str)
-            or not data
-            or data == "null"
-        ):
+    async def read_device(
+        self,
+        device: CloudDevice,
+        command: str
+    ) -> str:
 
-            raise CloudResponseError(
-                "No inverter response"
-            )
+        # Compatibility with the current cloud interface.
+        # Disabled until the device manager validates commands.
 
-        return data
+        raise CloudResponseError(
+            "Direct command execution disabled"
+        )
 
     async def close(self):
 
