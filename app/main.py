@@ -564,18 +564,23 @@ def initialize_protocols():
 
     from app.protocols.loader import protocol_loader
 
-    count = protocol_loader.load()
+    protocols = protocol_loader.load()
 
-    if count < 1:
+    if not protocols:
         raise RuntimeError("No protocols loaded")
 
-    for protocol in protocol_loader.list_protocols():
+    for protocol in protocols:
 
         print(
             "Available protocol: "
             + protocol["protocol_id"],
             flush=True
         )
+
+    print(
+        "Protocol initialization: OK",
+        flush=True
+    )
 
     return protocol_loader
 
@@ -654,7 +659,7 @@ def test_universal_command(loader, candidates):
 async def lifespan(app: FastAPI):
 
     print(
-        "Inverter Monitor v0.15.0 starting",
+        "Inverter Monitor v0.15.1 starting",
         flush=True
     )
 
@@ -827,7 +832,7 @@ app = FastAPI(
 
     title="Inverter Monitor",
 
-    version="0.15.0",
+    version="0.15.1",
 
     lifespan=lifespan,
 
