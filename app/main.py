@@ -1,3 +1,5 @@
+import asyncio
+
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Depends, HTTPException
@@ -1127,11 +1129,66 @@ async def test_devices(
             await provider.close()
 
 
+async def run_live_device_test():
+
+    from app.devices.live_test import live_device_test
+
+    print(
+        "Preparing real inverter test",
+        flush=True
+    )
+
+    try:
+
+        result = await asyncio.wait_for(
+            live_device_test.run(
+                samples=3,
+                interval=10
+            ),
+            timeout=120
+        )
+
+        if result.get("status") == "passed":
+
+            print(
+                "REAL INVERTER TEST: PASSED",
+                flush=True
+            )
+
+            return True
+
+        print(
+            "REAL INVERTER TEST: FAILED",
+            flush=True
+        )
+
+        return False
+
+    except asyncio.TimeoutError:
+
+        print(
+            "REAL INVERTER TEST: TIMEOUT",
+            flush=True
+        )
+
+        return False
+
+    except Exception as error:
+
+        print(
+            "REAL INVERTER TEST ERROR: "
+            + type(error).__name__,
+            flush=True
+        )
+
+        return False
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 
     print(
-        "Inverter Monitor v0.16.0 starting",
+        "Inverter Monitor v0.17.0 starting",
         flush=True
     )
 
@@ -1139,7 +1196,10 @@ async def lifespan(app: FastAPI):
     cloud_loader = None
     gateway_loader = None
     protocol_loader = None
+
     candidates = []
+
+    device_tests_passed = False
 
     try:
 
@@ -1303,6 +1363,8 @@ async def lifespan(app: FastAPI):
             protocol_loader
         )
 
+        device_tests_passed = True
+
     except Exception as error:
 
         print(
@@ -1310,6 +1372,38 @@ async def lifespan(app: FastAPI):
             + type(error).__name__,
             flush=True
         )
+
+    if device_tests_passed:
+
+        try:
+
+            print(
+                "Legacy poller not started yet",
+                flush=True
+            )
+
+            await run_live_device_test()
+
+        except Exception as error:
+
+            print(
+                "Live test initialization error: "
+                + type(error).__name__,
+                flush=True
+            )
+
+    else:
+
+        print(
+            "Live device test skipped: "
+            "synthetic tests not passed",
+            flush=True
+        )
+
+    print(
+        "Starting legacy monitoring",
+        flush=True
+    )
 
     try:
 
@@ -1333,7 +1427,7 @@ app = FastAPI(
 
     title="Inverter Monitor",
 
-    version="0.16.0",
+    version="0.17.0",
 
     lifespan=lifespan,
 
