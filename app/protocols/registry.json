@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "registry_version": "1.0.0",
+  "protocols": [
+    {
+      "protocol_id": "modbus_rtu",
+      "protocol_name": "Modbus RTU",
+      "protocol_version": "1.0.0",
+      "module": "app.protocols.modbus_rtu",
+      "class": "ModbusRTU",
+      "enabled": true
+    }
+  ],
+  "loading": {
+    "automatic": true,
+    "validate_interface": true,
+    "validate_version": true,
+    "reject_duplicates": true,
+    "allow_external_modules": false
+  }
+}
