@@ -22,6 +22,7 @@
   },
 
   "registers": {
+
     "operating_mode": {
       "address": 201,
       "type": "uint16",
@@ -108,7 +109,7 @@
 
     "load_power": {
       "address": 213,
-      "type": "uint16",
+      "type": "int16",
       "scale": 1,
       "unit": "W"
     },
@@ -150,7 +151,7 @@
 
     "solar_power": {
       "address": 223,
-      "type": "uint16",
+      "type": "int16",
       "scale": 1,
       "unit": "W"
     },
@@ -164,14 +165,14 @@
 
     "dc_temperature": {
       "address": 226,
-      "type": "int16",
+      "type": "uint16",
       "scale": 1,
       "unit": "C"
     },
 
     "inverter_temperature": {
       "address": 227,
-      "type": "int16",
+      "type": "uint16",
       "scale": 1,
       "unit": "C"
     }
