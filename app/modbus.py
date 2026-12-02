@@ -1,6 +1,5 @@
 import os
 import time
-from copy import deepcopy
 from datetime import datetime, timezone
 
 from app.dess import dess
@@ -41,19 +40,16 @@ class ModbusClient:
         if profile["protocol"] != "modbus_rtu":
             raise RuntimeError("Protocol mismatch")
 
-        profile = deepcopy(profile)
-
-        # Preserve legacy register interpretation
-        profile["registers"]["load_power"]["type"] = "int16"
-        profile["registers"]["solar_power"]["type"] = "int16"
-        profile["registers"]["dc_temperature"]["type"] = "uint16"
-        profile["registers"]["inverter_temperature"]["type"] = "uint16"
-
         self.profile = profile
 
         print(
             "Universal Modbus decoder initialized: "
             f"{self.profile_id}",
+            flush=True
+        )
+
+        print(
+            "Register definitions loaded from profile: OK",
             flush=True
         )
 
