@@ -19,6 +19,9 @@ class ModbusClient:
         self.profile_id = "anenji_4_2kw_24v"
         self.profile = None
 
+        self.comparison = None
+        self.comparison_initialized = False
+
     def get_profile(self):
 
         if self.profile is not None:
@@ -54,6 +57,68 @@ class ModbusClient:
         )
 
         return self.profile
+
+    def initialize_comparison(self):
+
+        if self.comparison_initialized:
+            return
+
+        self.comparison_initialized = True
+
+        try:
+
+            from app.devices.comparison import (
+                decoder_comparison
+            )
+
+            self.comparison = decoder_comparison
+
+            self.comparison.reset()
+
+            print(
+                "DECODER COMPARISON STARTED"
+                f" | Samples={self.comparison.target_samples}"
+                f" | Fields={len(self.comparison.fields)}",
+                flush=True
+            )
+
+        except Exception as error:
+
+            self.comparison = None
+
+            print(
+                "Comparison initialization error: "
+                + type(error).__name__,
+                flush=True
+            )
+
+    def compare_response(self, response, profile):
+
+        self.initialize_comparison()
+
+        if self.comparison is None:
+            return
+
+        if not self.comparison.enabled:
+            return
+
+        try:
+
+            self.comparison.compare(
+                response,
+                self.devaddr,
+                profile
+            )
+
+        except Exception as error:
+
+            self.comparison = None
+
+            print(
+                "Comparison disabled: "
+                + type(error).__name__,
+                flush=True
+            )
 
     def normalize_data(self, decoded, elapsed):
 
@@ -162,10 +227,17 @@ class ModbusClient:
             profile
         )
 
-        return self.normalize_data(
+        data = self.normalize_data(
             decoded,
             elapsed
         )
+
+        self.compare_response(
+            hex_data,
+            profile
+        )
+
+        return data
 
 
 modbus = ModbusClient()
