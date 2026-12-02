@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "registry_version": "1.0.0",
+
+  "adapters": [
+    {
+      "gateway_adapter_id": "cloud",
+      "gateway_adapter_name": "Cloud Gateway",
+      "gateway_adapter_version": "1.0.0",
+
+      "module": "app.gateways.cloud",
+      "class": "CloudGateway",
+
+      "enabled": true,
+
+      "connection_modes": [
+        "cloud"
+      ],
+
+      "gateway_types": [
+        "wifi",
+        "ethernet",
+        "gsm",
+        "lte",
+        "integrated",
+        "unknown"
+      ],
+
+      "compatibility": {
+        "status": "development",
+        "provider_independent": true,
+        "transport_independent": true,
+        "protocol_independent": true,
+        "manufacturer_independent": true,
+        "model_independent": true,
+        "firmware_independent": true
+      },
+
+      "requirements": {
+        "cloud_provider": true,
+        "gateway_information": true,
+        "registered_device": true,
+        "separate_transport": false,
+        "separate_hardware": false
+      },
+
+      "capabilities": {
+        "cloud_connection": true,
+        "local_connection": false,
+        "device_discovery": null,
+        "gateway_information": true,
+        "firmware_information": null,
+        "connection_status": null,
+        "binary_exchange": null,
+        "multiple_devices": null,
+        "multiple_protocols": null,
+        "integrated_gateway": null,
+        "device_control": false,
+        "automatic_reconnect": false
+      },
+
+      "security": {
+        "require_device_registration": true,
+        "require_gateway_matching": true,
+        "require_provider_matching": true,
+        "require_user_ownership": true,
+        "require_protocol_validation": true,
+        "allow_unknown_gateway": true,
+        "allow_unregistered_devices": false,
+        "allow_write_during_discovery": false,
+        "allow_direct_user_commands": false,
+        "store_credentials_in_profile": false,
+        "log_sensitive_data": false
+      }
+    }
+  ],
+
+  "gateway_types": {
+    "wifi": {
+      "name": "Wi-Fi",
+      "external": true
+    },
+
+    "ethernet": {
+      "name": "Ethernet",
+      "external": true
+    },
+
+    "gsm": {
+      "name": "GSM",
+      "external": true
+    },
+
+    "lte": {
+      "name": "LTE",
+      "external": true
+    },
+
+    "bluetooth": {
+      "name": "Bluetooth",
+      "external": null
+    },
+
+    "usb": {
+      "name": "USB",
+      "external": null
+    },
+
+    "serial": {
+      "name": "Serial Gateway",
+      "external": null
+    },
+
+    "integrated": {
+      "name": "Integrated Gateway",
+      "external": false
+    },
+
+    "unknown": {
+      "name": "Unknown Gateway",
+      "external": null
+    }
+  },
+
+  "discovery": {
+    "automatic_matching": true,
+    "allow_manual_selection": true,
+    "allow_unknown_gateway": true,
+    "allow_devices_without_gateway": true,
+    "require_read_verification": true,
+    "allow_write_during_discovery": false
+  },
+
+  "loading": {
+    "automatic": true,
+    "validate_interface": true,
+    "validate_version": true,
+    "reject_duplicates": true,
+    "allow_external_modules": false
+  }
+}
