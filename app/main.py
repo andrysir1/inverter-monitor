@@ -655,11 +655,483 @@ def test_universal_command(loader, candidates):
     )
 
 
+def initialize_devices():
+
+    from app.devices.loader import device_loader
+
+    if device_loader.load() < 1:
+
+        raise RuntimeError(
+            "No device adapters loaded"
+        )
+
+    print(
+        "Device initialization: OK",
+        flush=True
+    )
+
+    return device_loader
+
+
+async def test_devices(
+    loader,
+    cloud_loader,
+    gateway_loader,
+    protocol_loader
+):
+
+    from dataclasses import replace
+    from unittest.mock import AsyncMock
+
+    from app.devices.base import (
+        DeviceInfo,
+        DeviceConnection,
+        DeviceCapabilityError,
+        DeviceOwnershipError,
+        DeviceCompatibilityError
+    )
+
+    from app.clouds.base import CloudDevice
+
+    from app.gateways.base import (
+        GatewayInfo,
+        GatewayDevice
+    )
+
+    def check(condition, message):
+
+        if not condition:
+            raise RuntimeError(message)
+
+    candidates = loader.find_adapters(
+        device_type="hybrid_inverter",
+        connection_mode="cloud",
+        connection_route="cloud_direct",
+        available_only=False
+    )
+
+    check(
+        any(
+            x["device_adapter_id"] == "profiled"
+            for x in candidates
+        ),
+        "Device matching failed"
+    )
+
+    check(
+        not loader.list_adapters(),
+        "Development adapter exposed"
+    )
+
+    print(
+        "Device matching and availability: OK",
+        flush=True
+    )
+
+    profile = profile_loader.get_profile(
+        "anenji_4_2kw_24v"
+    )
+
+    protocol = protocol_loader.get_protocol(
+        profile["protocol"]
+    )
+
+    providers = []
+    devices = []
+    gateway = None
+
+    try:
+
+        for number in (1, 2):
+
+            provider = cloud_loader.create_provider(
+                "dessmonitor",
+                username=f"device_test_{number}"
+            )
+
+            providers.append(provider)
+
+            provider.authenticate = AsyncMock(
+                return_value=None
+            )
+
+            provider.exchange = AsyncMock(
+                side_effect=RuntimeError(
+                    "Unexpected exchange"
+                )
+            )
+
+            info = DeviceInfo(
+                device_id=f"test_internal_{number}",
+                user_id=f"test_user_{number}",
+                device_type="hybrid_inverter",
+                profile_id=profile["profile_id"],
+                profile_version=profile.get("version"),
+                protocol_id=protocol.protocol_id
+            )
+
+            connection = DeviceConnection(
+                connection_id=f"test_connection_{number}",
+                device_id=info.device_id,
+                user_id=info.user_id,
+                connection_mode="cloud",
+                provider_id="dessmonitor",
+                cloud_account_id=f"test_account_{number}",
+                external_device_id="test_external",
+                device_address="1",
+                device_code="2376"
+            )
+
+            external = CloudDevice(
+                provider="dessmonitor",
+                device_id="test_external",
+                device_address=1,
+                device_code=2376
+            )
+
+            params = dict(
+                profile=profile,
+                protocol=protocol,
+                provider=provider,
+                cloud_device=external
+            )
+
+            device = loader.create_device(
+                "profiled",
+                info,
+                connection,
+                info.user_id,
+                internal_test=True,
+                **params
+            )
+
+            devices.append(device)
+
+            try:
+
+                loader.create_device(
+                    "profiled",
+                    info,
+                    connection,
+                    "other_user",
+                    internal_test=True,
+                    **params
+                )
+
+            except DeviceOwnershipError:
+
+                pass
+
+            else:
+
+                raise RuntimeError(
+                    "Foreign user accepted"
+                )
+
+            try:
+
+                loader.create_device(
+                    "profiled",
+                    info,
+                    connection,
+                    info.user_id,
+                    **params
+                )
+
+            except DeviceCapabilityError:
+
+                pass
+
+            else:
+
+                raise RuntimeError(
+                    "Development adapter accessible"
+                )
+
+            try:
+
+                loader.create_device(
+                    "profiled",
+                    info,
+                    replace(
+                        connection,
+                        device_address="2"
+                    ),
+                    info.user_id,
+                    internal_test=True,
+                    **params
+                )
+
+            except DeviceCapabilityError:
+
+                pass
+
+            else:
+
+                raise RuntimeError(
+                    "Address mismatch accepted"
+                )
+
+        first, second = devices
+
+        check(
+            first is not second
+            and first.lock is not second.lock
+            and first.provider is not second.provider,
+            "Device isolation failed"
+        )
+
+        print(
+            "Device isolation and ownership checks: OK",
+            flush=True
+        )
+
+        commands = first.build_read_commands()
+
+        check(
+            len(commands) == 1
+            and commands[0].read_only is True,
+            "Unexpected read commands"
+        )
+
+        check(
+            commands[0].payload.hex().upper()
+            == "010300C9001FD43C",
+            "Unexpected Modbus command"
+        )
+
+        try:
+
+            await first._exchange(
+                replace(
+                    commands[0],
+                    read_only=False
+                )
+            )
+
+        except DeviceCapabilityError:
+
+            pass
+
+        else:
+
+            raise RuntimeError(
+                "Write command accepted"
+            )
+
+        try:
+
+            await first.execute_control(
+                "test",
+                {}
+            )
+
+        except DeviceCapabilityError:
+
+            pass
+
+        else:
+
+            raise RuntimeError(
+                "Control accepted"
+            )
+
+        try:
+
+            await first.read()
+
+        except DeviceCompatibilityError:
+
+            pass
+
+        else:
+
+            raise RuntimeError(
+                "Unverified reading accepted"
+            )
+
+        check(
+            providers[0].exchange.await_count == 0,
+            "Unexpected exchange"
+        )
+
+        print(
+            "Read command and control blocking: OK",
+            flush=True
+        )
+
+        registers = {
+            201: 3,
+            202: 2450,
+            203: 5000,
+            205: 2300,
+            207: 5000,
+            210: 2300,
+            212: 5000,
+            213: 400,
+            215: 267,
+            216: 40,
+            217: 100,
+            219: 1000,
+            220: 60,
+            223: 600,
+            225: 10,
+            226: 20,
+            227: 25
+        }
+
+        frame = bytes([1, 3, 62]) + b"".join(
+            registers.get(i, 0).to_bytes(2, "big")
+            for i in range(201, 232)
+        )
+
+        crc = 0xFFFF
+
+        for byte in frame:
+
+            crc ^= byte
+
+            for _ in range(8):
+
+                crc = (
+                    (crc >> 1)
+                    ^ (0xA001 if crc & 1 else 0)
+                )
+
+        frame += crc.to_bytes(2, "little")
+
+        providers[0].exchange.side_effect = None
+
+        providers[0].exchange.return_value = frame
+
+        result = await first.verify()
+
+        check(
+            result.compatible,
+            "Synthetic verification failed"
+        )
+
+        measurement = await first.read()
+
+        check(
+            measurement.user_id == first.device.user_id
+            and measurement.device_id == first.device.device_id
+            and measurement.values.get("load_power") == 400
+            and measurement.values.get("solar_power") == 600,
+            "Synthetic measurement mismatch"
+        )
+
+        check(
+            not (await second.get_status()).verified
+            and providers[1].exchange.await_count == 0,
+            "Device state leaked"
+        )
+
+        print(
+            "Synthetic direct verification and reading: OK",
+            flush=True
+        )
+
+        gateway = gateway_loader.create_gateway(
+            "cloud",
+            GatewayInfo(
+                gateway_id="test_gateway",
+                gateway_type="wifi",
+                provider_id="dessmonitor"
+            ),
+            provider=providers[0]
+        )
+
+        gateway_device = GatewayDevice(
+            device_id="test_external",
+            gateway_id="test_gateway",
+            device_address="1",
+            device_code="2376"
+        )
+
+        cloud_device = replace(
+            first.cloud_device,
+            gateway_id="test_gateway"
+        )
+
+        gateway.register_device(
+            gateway_device,
+            cloud_device
+        )
+
+        routed = loader.create_device(
+            "profiled",
+            first.device,
+            replace(
+                first.connection,
+                gateway_id="test_gateway",
+                gateway_adapter_id="cloud"
+            ),
+            first.device.user_id,
+            internal_test=True,
+            profile=profile,
+            protocol=protocol,
+            gateway=gateway,
+            gateway_device=gateway_device
+        )
+
+        devices.append(routed)
+
+        check(
+            (await routed.verify()).compatible,
+            "Gateway verification failed"
+        )
+
+        check(
+            (await routed.read()).values
+            == measurement.values,
+            "Gateway reading mismatch"
+        )
+
+        print(
+            "Synthetic gateway verification and reading: OK",
+            flush=True
+        )
+
+        providers[0].exchange.return_value = (
+            frame[:-1] + bytes([frame[-1] ^ 1])
+        )
+
+        check(
+            not (await routed.verify()).compatible,
+            "Invalid CRC accepted"
+        )
+
+        print(
+            "Invalid response rejection: OK",
+            flush=True
+        )
+
+        print(
+            "DEVICE TEST COMPLETE: ALL PASSED",
+            flush=True
+        )
+
+    finally:
+
+        for device in devices:
+
+            await device.disconnect()
+
+        if gateway is not None:
+
+            await gateway.disconnect()
+
+        for provider in providers:
+
+            await provider.close()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 
     print(
-        "Inverter Monitor v0.15.1 starting",
+        "Inverter Monitor v0.16.0 starting",
         flush=True
     )
 
@@ -812,6 +1284,35 @@ async def lifespan(app: FastAPI):
 
     try:
 
+        device_loader = initialize_devices()
+
+        if (
+            cloud_loader is None
+            or gateway_loader is None
+            or protocol_loader is None
+        ):
+
+            raise RuntimeError(
+                "Device test dependencies unavailable"
+            )
+
+        await test_devices(
+            device_loader,
+            cloud_loader,
+            gateway_loader,
+            protocol_loader
+        )
+
+    except Exception as error:
+
+        print(
+            "Device test error: "
+            + type(error).__name__,
+            flush=True
+        )
+
+    try:
+
         await poller.start()
 
         yield
@@ -832,7 +1333,7 @@ app = FastAPI(
 
     title="Inverter Monitor",
 
-    version="0.15.1",
+    version="0.16.0",
 
     lifespan=lifespan,
 
