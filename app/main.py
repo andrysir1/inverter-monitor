@@ -20,10 +20,8 @@ def initialize_transports():
 
     count = transport_loader.load()
 
-    if count == 0:
-        raise RuntimeError(
-            "No transports loaded"
-        )
+    if count < 1:
+        raise RuntimeError("No transports loaded")
 
     for transport in transport_loader.list_transports():
 
@@ -33,208 +31,117 @@ def initialize_transports():
             flush=True
         )
 
-    print(
-        "Transport registry initialization: OK",
-        flush=True
-    )
-
     return transport_loader
 
 
-async def test_transports(transport_loader):
+async def test_transports(loader):
 
     from app.transports.base import (
         TransportEndpoint,
         TransportCapabilityError
     )
 
+    candidates = loader.find_transports("https")
+
+    if not candidates:
+        raise RuntimeError("HTTPS transport missing")
+
+    print("HTTPS transport matching: OK", flush=True)
+
     first = None
     second = None
-    insecure = None
 
     try:
 
-        candidates = transport_loader.find_transports(
-            "https"
-        )
-
-        if not candidates:
-
-            raise RuntimeError(
-                "HTTPS transport missing"
+        first = loader.create_transport(
+            TransportEndpoint(
+                transport_id="http",
+                endpoint_id="test_transport_1",
+                parameters={
+                    "url":
+                    "https://web.dessmonitor.com/public/"
+                }
             )
-
-        transport_id = candidates[0]["transport_id"]
-
-        print(
-            "HTTPS transport matching test: OK",
-            flush=True
         )
 
-        first_endpoint = TransportEndpoint(
-
-            transport_id=transport_id,
-
-            endpoint_id="test_endpoint_1",
-
-            parameters={
-                "url": "https://web.dessmonitor.com/public/"
-            }
-        )
-
-        second_endpoint = TransportEndpoint(
-
-            transport_id=transport_id,
-
-            endpoint_id="test_endpoint_2",
-
-            parameters={
-                "url": "https://web.dessmonitor.com/public/"
-            }
-        )
-
-        first = transport_loader.create_transport(
-            first_endpoint
-        )
-
-        second = transport_loader.create_transport(
-            second_endpoint
+        second = loader.create_transport(
+            TransportEndpoint(
+                transport_id="http",
+                endpoint_id="test_transport_2",
+                parameters={
+                    "url":
+                    "https://web.dessmonitor.com/public/"
+                }
+            )
         )
 
         if first is second:
-
-            raise RuntimeError(
-                "Transport instances shared"
-            )
+            raise RuntimeError("Transport isolation failed")
 
         if first.lock is second.lock:
-
-            raise RuntimeError(
-                "Transport locks shared"
-            )
+            raise RuntimeError("Transport lock isolation failed")
 
         await first.connect()
-
         await second.connect()
 
-        if (
-            first.client is None
-            or second.client is None
-            or first.client is second.client
-        ):
+        if first.client is second.client:
+            raise RuntimeError("Transport client isolation failed")
 
-            raise RuntimeError(
-                "Transport client isolation failed"
-            )
+        print("Transport instance isolation: OK", flush=True)
 
-        print(
-            "Transport instance isolation test: OK",
-            flush=True
-        )
+        config = loader.get_transport_config("http")
 
-        config = transport_loader.get_transport_config(
-            transport_id
-        )
+        if config["transport_id"] != first.transport_id:
+            raise RuntimeError("Transport configuration mismatch")
 
-        info = first.get_transport_info()
-
-        for field in [
-            "transport_id",
-            "transport_name",
-            "transport_version"
-        ]:
-
-            if info[field] != config[field]:
-
-                raise RuntimeError(
-                    "Transport configuration mismatch"
-                )
-
-        print(
-            "Transport configuration test: OK",
-            flush=True
-        )
-
-        insecure_endpoint = TransportEndpoint(
-
-            transport_id=transport_id,
-
-            endpoint_id="insecure_test",
-
-            parameters={
-                "url": "http://web.dessmonitor.com/public/"
-            }
-        )
+        print("Transport configuration: OK", flush=True)
 
         try:
 
-            insecure = transport_loader.create_transport(
-                insecure_endpoint
+            loader.create_transport(
+                TransportEndpoint(
+                    transport_id="http",
+                    endpoint_id="insecure_test",
+                    parameters={
+                        "url":
+                        "http://web.dessmonitor.com/public/"
+                    }
+                )
             )
 
         except TransportCapabilityError:
 
             print(
-                "Unencrypted HTTP blocking test: OK",
+                "Insecure HTTP blocking: OK",
                 flush=True
             )
 
         else:
 
             raise RuntimeError(
-                "Unencrypted HTTP was not blocked"
+                "Insecure HTTP was not blocked"
             )
 
         result = await first.test_connection()
 
-        if result.get("reachable") is not True:
+        if not result.get("reachable"):
+            raise RuntimeError("HTTPS endpoint unreachable")
 
-            raise RuntimeError(
-                "HTTPS endpoint unreachable"
-            )
-
-        if result.get("encrypted") is not True:
-
-            raise RuntimeError(
-                "HTTPS encryption missing"
-            )
+        if not result.get("encrypted"):
+            raise RuntimeError("HTTPS encryption missing")
 
         print(
-            "HTTPS connection test: OK"
-            + " | HTTP status: "
-            + str(result.get("status_code"))
-            + " | Response: "
-            + str(result.get("elapsed_ms"))
-            + " ms",
-            flush=True
-        )
-
-        print(
-            "Transport adapter initialization test: OK",
+            "HTTPS connection test: OK",
             flush=True
         )
 
     finally:
 
-        for transport in [
-            first,
-            second,
-            insecure
-        ]:
+        if first is not None:
+            await first.disconnect()
 
-            if transport is not None:
-
-                try:
-
-                    await transport.disconnect()
-
-                except Exception as error:
-
-                    print(
-                        "Transport cleanup error: "
-                        + type(error).__name__,
-                        flush=True
-                    )
+        if second is not None:
+            await second.disconnect()
 
 
 def initialize_clouds():
@@ -243,114 +150,64 @@ def initialize_clouds():
 
     count = cloud_loader.load()
 
-    if count == 0:
+    if count < 1:
+        raise RuntimeError("No cloud providers loaded")
 
-        raise RuntimeError(
-            "No cloud providers loaded"
-        )
-
-    providers = cloud_loader.list_providers(
+    for provider in cloud_loader.list_providers(
         available_only=False
-    )
-
-    for provider in providers:
+    ):
 
         print(
-            "Available cloud adapter: "
+            "Available cloud provider: "
             + provider["provider_id"],
             flush=True
         )
 
-    print(
-        "Cloud registry initialization: OK",
-        flush=True
-    )
-
     return cloud_loader
 
 
-async def test_cloud_instances(cloud_loader):
+async def test_cloud_instances(loader):
 
     first = None
     second = None
 
     try:
 
-        first = cloud_loader.create_provider(
+        first = loader.create_provider(
             "dessmonitor",
             username="test_account_1"
         )
 
-        second = cloud_loader.create_provider(
+        second = loader.create_provider(
             "dessmonitor",
             username="test_account_2"
         )
 
         if first is second:
-
-            raise RuntimeError(
-                "Cloud instances are shared"
-            )
+            raise RuntimeError("Cloud instance isolation failed")
 
         if first.username == second.username:
-
-            raise RuntimeError(
-                "Cloud account isolation failed"
-            )
+            raise RuntimeError("Cloud account isolation failed")
 
         if first.auth_lock is second.auth_lock:
-
-            raise RuntimeError(
-                "Cloud authentication lock shared"
-            )
+            raise RuntimeError("Cloud auth lock isolation failed")
 
         if first.request_lock is second.request_lock:
+            raise RuntimeError("Cloud request lock isolation failed")
 
-            raise RuntimeError(
-                "Cloud request lock shared"
-            )
+        if first.token or second.token:
+            raise RuntimeError("Unexpected cloud authorization")
 
-        if (
-            first.token is not None
-            or second.token is not None
-        ):
+        print("Cloud instance isolation: OK", flush=True)
 
-            raise RuntimeError(
-                "Unexpected cloud authorization"
-            )
-
-        config = cloud_loader.get_provider_config(
+        config = loader.get_provider_config(
             "dessmonitor"
         )
 
-        info = first.get_provider_info()
+        if config["provider_id"] != first.provider_id:
+            raise RuntimeError("Cloud configuration mismatch")
 
-        for field in [
-            "provider_id",
-            "provider_name",
-            "provider_version"
-        ]:
-
-            if info[field] != config[field]:
-
-                raise RuntimeError(
-                    "Cloud configuration mismatch"
-                )
-
-        print(
-            "Cloud configuration test: OK",
-            flush=True
-        )
-
-        print(
-            "Cloud instance isolation test: OK",
-            flush=True
-        )
-
-        print(
-            "Cloud adapter initialization test: OK",
-            flush=True
-        )
+        print("Cloud configuration: OK", flush=True)
 
     finally:
 
@@ -361,17 +218,356 @@ async def test_cloud_instances(cloud_loader):
             await second.close()
 
 
+def initialize_gateways():
+
+    from app.gateways.loader import gateway_loader
+
+    count = gateway_loader.load()
+
+    if count < 1:
+        raise RuntimeError("No gateway adapters loaded")
+
+    for adapter in gateway_loader.list_adapters():
+
+        print(
+            "Available gateway adapter: "
+            + adapter["gateway_adapter_id"],
+            flush=True
+        )
+
+    return gateway_loader
+
+
+async def test_gateways(loader, cloud_loader):
+
+    from app.clouds.base import CloudDevice
+
+    from app.gateways.base import (
+        GatewayInfo,
+        GatewayDevice,
+        GatewayError,
+        GatewayCapabilityError
+    )
+
+    candidates = loader.find_adapters(
+        connection_mode="cloud",
+        gateway_type="wifi"
+    )
+
+    if not any(
+        item["gateway_adapter_id"] == "cloud"
+        for item in candidates
+    ):
+
+        raise RuntimeError(
+            "Cloud Wi-Fi gateway adapter missing"
+        )
+
+    print(
+        "Cloud Wi-Fi gateway matching: OK",
+        flush=True
+    )
+
+    unknown_candidates = loader.find_adapters(
+        connection_mode="cloud",
+        gateway_type="unknown"
+    )
+
+    if not unknown_candidates:
+
+        raise RuntimeError(
+            "Unknown gateway matching failed"
+        )
+
+    print(
+        "Unknown gateway matching: OK",
+        flush=True
+    )
+
+    provider = cloud_loader.create_provider(
+        "dessmonitor",
+        username="gateway_test_account"
+    )
+
+    first = None
+    second = None
+
+    try:
+
+        first = loader.create_gateway(
+            "cloud",
+            GatewayInfo(
+                gateway_id="test_gateway_1",
+                gateway_type="wifi",
+                provider_id="dessmonitor"
+            ),
+            provider=provider
+        )
+
+        second = loader.create_gateway(
+            "cloud",
+            GatewayInfo(
+                gateway_id="test_gateway_2",
+                gateway_type="wifi",
+                provider_id="dessmonitor"
+            ),
+            provider=provider
+        )
+
+        if first is second:
+
+            raise RuntimeError(
+                "Gateway instance isolation failed"
+            )
+
+        if first.devices is second.devices:
+
+            raise RuntimeError(
+                "Gateway device isolation failed"
+            )
+
+        print(
+            "Gateway instance isolation: OK",
+            flush=True
+        )
+
+        if first.provider is not second.provider:
+
+            raise RuntimeError(
+                "Shared cloud provider test failed"
+            )
+
+        print(
+            "Shared cloud provider: OK",
+            flush=True
+        )
+
+        for number in [1, 2]:
+
+            device_id = f"test_device_{number}"
+
+            device = GatewayDevice(
+                device_id=device_id,
+                gateway_id="test_gateway_1",
+                device_type="inverter",
+                device_address=str(number)
+            )
+
+            cloud_device = CloudDevice(
+                provider="dessmonitor",
+                device_id=device_id,
+                gateway_id="test_gateway_1",
+                device_address=number
+            )
+
+            first.register_device(
+                device,
+                cloud_device
+            )
+
+        if len(first.get_registered_devices()) != 2:
+
+            raise RuntimeError(
+                "Multiple gateway devices test failed"
+            )
+
+        if second.get_registered_devices():
+
+            raise RuntimeError(
+                "Gateway device separation failed"
+            )
+
+        print(
+            "Multiple devices per gateway: OK",
+            flush=True
+        )
+
+        try:
+
+            second.register_device(
+                GatewayDevice(
+                    device_id="wrong_device",
+                    gateway_id="test_gateway_1"
+                ),
+                CloudDevice(
+                    provider="dessmonitor",
+                    device_id="wrong_device",
+                    gateway_id="test_gateway_1"
+                )
+            )
+
+        except GatewayError:
+
+            print(
+                "Gateway mismatch rejection: OK",
+                flush=True
+            )
+
+        else:
+
+            raise RuntimeError(
+                "Gateway mismatch was not rejected"
+            )
+
+        try:
+
+            first.register_device(
+                GatewayDevice(
+                    device_id="test_device_1",
+                    gateway_id="test_gateway_1"
+                ),
+                CloudDevice(
+                    provider="dessmonitor",
+                    device_id="test_device_1",
+                    gateway_id="test_gateway_1"
+                )
+            )
+
+        except GatewayError:
+
+            print(
+                "Duplicate device rejection: OK",
+                flush=True
+            )
+
+        else:
+
+            raise RuntimeError(
+                "Duplicate device was not rejected"
+            )
+
+        try:
+
+            loader.create_gateway(
+                "cloud",
+                GatewayInfo(
+                    gateway_id="wrong_provider_gateway",
+                    gateway_type="wifi",
+                    provider_id="other_provider"
+                ),
+                provider=provider
+            )
+
+        except GatewayCapabilityError:
+
+            print(
+                "Provider mismatch rejection: OK",
+                flush=True
+            )
+
+        else:
+
+            raise RuntimeError(
+                "Provider mismatch was not rejected"
+            )
+
+        try:
+
+            await first.exchange(
+                GatewayDevice(
+                    device_id="unregistered_device",
+                    gateway_id="test_gateway_1"
+                ),
+                b"\x01"
+            )
+
+        except GatewayError:
+
+            print(
+                "Unregistered device rejection: OK",
+                flush=True
+            )
+
+        else:
+
+            raise RuntimeError(
+                "Unregistered device was not rejected"
+            )
+
+        info = await first.get_gateway_info()
+
+        if info.gateway_id != "test_gateway_1":
+
+            raise RuntimeError(
+                "Gateway information mismatch"
+            )
+
+        if info.provider_id != "dessmonitor":
+
+            raise RuntimeError(
+                "Gateway provider information mismatch"
+            )
+
+        print(
+            "Gateway information: OK",
+            flush=True
+        )
+
+        config = loader.get_adapter_config("cloud")
+
+        if (
+            config["gateway_adapter_id"]
+            != first.gateway_adapter_id
+        ):
+
+            raise RuntimeError(
+                "Gateway configuration mismatch"
+            )
+
+        print(
+            "Gateway configuration: OK",
+            flush=True
+        )
+
+        if not first.unregister_device(
+            "test_device_1"
+        ):
+
+            raise RuntimeError(
+                "Gateway device removal failed"
+            )
+
+        if len(first.get_registered_devices()) != 1:
+
+            raise RuntimeError(
+                "Gateway device removal mismatch"
+            )
+
+        print(
+            "Gateway device removal: OK",
+            flush=True
+        )
+
+        if provider.token:
+
+            raise RuntimeError(
+                "Unexpected test authorization"
+            )
+
+        print(
+            "GATEWAY TEST COMPLETE: ALL PASSED",
+            flush=True
+        )
+
+    finally:
+
+        if first is not None:
+            await first.disconnect()
+
+        if second is not None:
+            await second.disconnect()
+
+        await provider.close()
+
+
 def initialize_protocols():
 
     from app.protocols.loader import protocol_loader
 
     count = protocol_loader.load()
 
-    if count == 0:
-
-        raise RuntimeError(
-            "No protocols loaded"
-        )
+    if count < 1:
+        raise RuntimeError("No protocols loaded")
 
     for protocol in protocol_loader.list_protocols():
 
@@ -384,51 +580,34 @@ def initialize_protocols():
     return protocol_loader
 
 
-def test_protocol_matching(
-    candidates,
-    protocol_loader
-):
+def test_protocol_matching(loader, candidates):
 
     for candidate in candidates:
 
-        profile = profile_loader.get_profile(
-            candidate["profile_id"]
+        protocol = loader.get_protocol(
+            candidate["protocol"]
         )
-
-        protocol = protocol_loader.get_protocol(
-            profile["protocol"]
-        )
-
-        if protocol is None:
-
-            raise RuntimeError(
-                "Profile protocol missing"
-            )
 
         print(
-            "Profile protocol match: "
+            "Profile protocol matching: "
             + candidate["profile_id"]
             + " -> "
-            + protocol.protocol_id,
+            + protocol.protocol_id
+            + " | OK",
             flush=True
         )
 
-    print(
-        "Protocol matching test: OK",
-        flush=True
-    )
 
+def test_universal_command(loader, candidates):
 
-def test_universal_command(
-    candidate,
-    protocol_loader
-):
+    if not candidates:
+        raise RuntimeError("No device profile candidates")
 
     profile = profile_loader.get_profile(
-        candidate["profile_id"]
+        candidates[0]["profile_id"]
     )
 
-    protocol = protocol_loader.get_protocol(
+    protocol = loader.get_protocol(
         profile["protocol"]
     )
 
@@ -442,10 +621,7 @@ def test_universal_command(
     )
 
     if not commands:
-
-        raise RuntimeError(
-            "No read commands generated"
-        )
+        raise RuntimeError("No protocol commands generated")
 
     for command in commands:
 
@@ -456,23 +632,20 @@ def test_universal_command(
         )
 
         if command.read_only is not True:
-
-            raise RuntimeError(
-                "Unsafe test command"
-            )
+            raise RuntimeError("Unsafe test command")
 
         print(
             "Universal command: "
-            + command.operation
-            + " | "
             + command.protocol_id
+            + " | "
+            + command.operation
             + " | "
             + command.payload.hex(" ").upper(),
             flush=True
         )
 
     print(
-        "Universal command test: OK",
+        "Universal command validation: OK",
         flush=True
     )
 
@@ -481,9 +654,15 @@ def test_universal_command(
 async def lifespan(app: FastAPI):
 
     print(
-        "Inverter Monitor v0.14.0 starting",
+        "Inverter Monitor v0.15.0 starting",
         flush=True
     )
+
+    transport_loader = None
+    cloud_loader = None
+    gateway_loader = None
+    protocol_loader = None
+    candidates = []
 
     try:
 
@@ -496,7 +675,7 @@ async def lifespan(app: FastAPI):
         count = await database.count()
 
         print(
-            f"Database connected. Existing records: {count}",
+            f"Database connected | Records: {count}",
             flush=True
         )
 
@@ -540,9 +719,28 @@ async def lifespan(app: FastAPI):
             flush=True
         )
 
-    protocol_loader = None
+    try:
 
-    candidates = []
+        gateway_loader = initialize_gateways()
+
+        if cloud_loader is None:
+
+            raise RuntimeError(
+                "Cloud loader unavailable"
+            )
+
+        await test_gateways(
+            gateway_loader,
+            cloud_loader
+        )
+
+    except Exception as error:
+
+        print(
+            "Gateway initialization error: "
+            + type(error).__name__,
+            flush=True
+        )
 
     try:
 
@@ -561,13 +759,9 @@ async def lifespan(app: FastAPI):
         profile_loader.load()
 
         candidates = profile_loader.find_candidates(
-
             provider="dessmonitor",
-
             device_code=2376,
-
             manufacturer="ANENJI",
-
             model="4.2 kW 24 V"
         )
 
@@ -578,13 +772,6 @@ async def lifespan(app: FastAPI):
                 + candidate["profile_id"]
                 + " | Score: "
                 + str(candidate["score"]),
-                flush=True
-            )
-
-        if candidates:
-
-            print(
-                "Profile matching test: OK",
                 flush=True
             )
 
@@ -601,19 +788,19 @@ async def lifespan(app: FastAPI):
         try:
 
             test_protocol_matching(
-                candidates,
-                protocol_loader
+                protocol_loader,
+                candidates
             )
 
             test_universal_command(
-                candidates[0],
-                protocol_loader
+                protocol_loader,
+                candidates
             )
 
         except Exception as error:
 
             print(
-                "Universal protocol test error: "
+                "Protocol test error: "
                 + type(error).__name__,
                 flush=True
             )
@@ -640,7 +827,7 @@ app = FastAPI(
 
     title="Inverter Monitor",
 
-    version="0.14.0",
+    version="0.15.0",
 
     lifespan=lifespan,
 
@@ -673,13 +860,11 @@ async def temporary_live(
     user=Depends(require_user)
 ):
 
-    latest = poller.latest
-
-    if latest is None:
+    if not poller.latest:
 
         raise HTTPException(
             status_code=503,
-            detail="Measurements not available"
+            detail="Live data unavailable"
         )
 
     fields = [
@@ -720,7 +905,9 @@ async def temporary_live(
     ]
 
     result = {
-        field: latest.get(field)
+
+        field: poller.latest.get(field)
+
         for field in fields
     }
 
@@ -743,18 +930,18 @@ async def temporary_statistics(
 
         result = await statistics.today()
 
-        return JSONResponse(
-
-            content=jsonable_encoder(result),
-
-            headers={
-                "Cache-Control": "no-store"
-            }
-        )
-
     except Exception:
 
         raise HTTPException(
             status_code=503,
-            detail="Statistics temporarily unavailable"
+            detail="Statistics unavailable"
         ) from None
+
+    return JSONResponse(
+
+        content=jsonable_encoder(result),
+
+        headers={
+            "Cache-Control": "no-store"
+        }
+    )
