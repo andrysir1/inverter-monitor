@@ -1,7 +1,6 @@
 import asyncio
 
 from contextlib import asynccontextmanager
-
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.encoders import jsonable_encoder
@@ -26,7 +25,6 @@ def initialize_transports():
         raise RuntimeError("No transports loaded")
 
     for transport in transport_loader.list_transports():
-
         print(
             "Available transport: "
             + transport["transport_id"],
@@ -99,7 +97,6 @@ async def test_transports(loader):
         print("Transport configuration: OK", flush=True)
 
         try:
-
             loader.create_transport(
                 TransportEndpoint(
                     transport_id="http",
@@ -112,17 +109,10 @@ async def test_transports(loader):
             )
 
         except TransportCapabilityError:
-
-            print(
-                "Insecure HTTP blocking: OK",
-                flush=True
-            )
+            print("Insecure HTTP blocking: OK", flush=True)
 
         else:
-
-            raise RuntimeError(
-                "Insecure HTTP was not blocked"
-            )
+            raise RuntimeError("Insecure HTTP was not blocked")
 
         result = await first.test_connection()
 
@@ -132,10 +122,7 @@ async def test_transports(loader):
         if not result.get("encrypted"):
             raise RuntimeError("HTTPS encryption missing")
 
-        print(
-            "HTTPS connection test: OK",
-            flush=True
-        )
+        print("HTTPS connection test: OK", flush=True)
 
     finally:
 
@@ -158,7 +145,6 @@ def initialize_clouds():
     for provider in cloud_loader.list_providers(
         available_only=False
     ):
-
         print(
             "Available cloud provider: "
             + provider["provider_id"],
@@ -202,9 +188,7 @@ async def test_cloud_instances(loader):
 
         print("Cloud instance isolation: OK", flush=True)
 
-        config = loader.get_provider_config(
-            "dessmonitor"
-        )
+        config = loader.get_provider_config("dessmonitor")
 
         if config["provider_id"] != first.provider_id:
             raise RuntimeError("Cloud configuration mismatch")
@@ -230,7 +214,6 @@ def initialize_gateways():
         raise RuntimeError("No gateway adapters loaded")
 
     for adapter in gateway_loader.list_adapters():
-
         print(
             "Available gateway adapter: "
             + adapter["gateway_adapter_id"],
@@ -260,15 +243,9 @@ async def test_gateways(loader, cloud_loader):
         item["gateway_adapter_id"] == "cloud"
         for item in candidates
     ):
+        raise RuntimeError("Cloud Wi-Fi gateway adapter missing")
 
-        raise RuntimeError(
-            "Cloud Wi-Fi gateway adapter missing"
-        )
-
-    print(
-        "Cloud Wi-Fi gateway matching: OK",
-        flush=True
-    )
+    print("Cloud Wi-Fi gateway matching: OK", flush=True)
 
     unknown_candidates = loader.find_adapters(
         connection_mode="cloud",
@@ -276,15 +253,9 @@ async def test_gateways(loader, cloud_loader):
     )
 
     if not unknown_candidates:
+        raise RuntimeError("Unknown gateway matching failed")
 
-        raise RuntimeError(
-            "Unknown gateway matching failed"
-        )
-
-    print(
-        "Unknown gateway matching: OK",
-        flush=True
-    )
+    print("Unknown gateway matching: OK", flush=True)
 
     provider = cloud_loader.create_provider(
         "dessmonitor",
@@ -317,32 +288,17 @@ async def test_gateways(loader, cloud_loader):
         )
 
         if first is second:
-
-            raise RuntimeError(
-                "Gateway instance isolation failed"
-            )
+            raise RuntimeError("Gateway instance isolation failed")
 
         if first.devices is second.devices:
+            raise RuntimeError("Gateway device isolation failed")
 
-            raise RuntimeError(
-                "Gateway device isolation failed"
-            )
-
-        print(
-            "Gateway instance isolation: OK",
-            flush=True
-        )
+        print("Gateway instance isolation: OK", flush=True)
 
         if first.provider is not second.provider:
+            raise RuntimeError("Shared cloud provider test failed")
 
-            raise RuntimeError(
-                "Shared cloud provider test failed"
-            )
-
-        print(
-            "Shared cloud provider: OK",
-            flush=True
-        )
+        print("Shared cloud provider: OK", flush=True)
 
         for number in [1, 2]:
 
@@ -362,30 +318,17 @@ async def test_gateways(loader, cloud_loader):
                 device_address=number
             )
 
-            first.register_device(
-                device,
-                cloud_device
-            )
+            first.register_device(device, cloud_device)
 
         if len(first.get_registered_devices()) != 2:
-
-            raise RuntimeError(
-                "Multiple gateway devices test failed"
-            )
+            raise RuntimeError("Multiple gateway devices test failed")
 
         if second.get_registered_devices():
+            raise RuntimeError("Gateway device separation failed")
 
-            raise RuntimeError(
-                "Gateway device separation failed"
-            )
-
-        print(
-            "Multiple devices per gateway: OK",
-            flush=True
-        )
+        print("Multiple devices per gateway: OK", flush=True)
 
         try:
-
             second.register_device(
                 GatewayDevice(
                     device_id="wrong_device",
@@ -399,20 +342,12 @@ async def test_gateways(loader, cloud_loader):
             )
 
         except GatewayError:
-
-            print(
-                "Gateway mismatch rejection: OK",
-                flush=True
-            )
+            print("Gateway mismatch rejection: OK", flush=True)
 
         else:
-
-            raise RuntimeError(
-                "Gateway mismatch was not rejected"
-            )
+            raise RuntimeError("Gateway mismatch was not rejected")
 
         try:
-
             first.register_device(
                 GatewayDevice(
                     device_id="test_device_1",
@@ -426,20 +361,12 @@ async def test_gateways(loader, cloud_loader):
             )
 
         except GatewayError:
-
-            print(
-                "Duplicate device rejection: OK",
-                flush=True
-            )
+            print("Duplicate device rejection: OK", flush=True)
 
         else:
-
-            raise RuntimeError(
-                "Duplicate device was not rejected"
-            )
+            raise RuntimeError("Duplicate device was not rejected")
 
         try:
-
             loader.create_gateway(
                 "cloud",
                 GatewayInfo(
@@ -451,20 +378,12 @@ async def test_gateways(loader, cloud_loader):
             )
 
         except GatewayCapabilityError:
-
-            print(
-                "Provider mismatch rejection: OK",
-                flush=True
-            )
+            print("Provider mismatch rejection: OK", flush=True)
 
         else:
-
-            raise RuntimeError(
-                "Provider mismatch was not rejected"
-            )
+            raise RuntimeError("Provider mismatch was not rejected")
 
         try:
-
             await first.exchange(
                 GatewayDevice(
                     device_id="unregistered_device",
@@ -474,36 +393,20 @@ async def test_gateways(loader, cloud_loader):
             )
 
         except GatewayError:
-
-            print(
-                "Unregistered device rejection: OK",
-                flush=True
-            )
+            print("Unregistered device rejection: OK", flush=True)
 
         else:
-
-            raise RuntimeError(
-                "Unregistered device was not rejected"
-            )
+            raise RuntimeError("Unregistered device was not rejected")
 
         info = await first.get_gateway_info()
 
         if info.gateway_id != "test_gateway_1":
-
-            raise RuntimeError(
-                "Gateway information mismatch"
-            )
+            raise RuntimeError("Gateway information mismatch")
 
         if info.provider_id != "dessmonitor":
+            raise RuntimeError("Gateway provider information mismatch")
 
-            raise RuntimeError(
-                "Gateway provider information mismatch"
-            )
-
-        print(
-            "Gateway information: OK",
-            flush=True
-        )
+        print("Gateway information: OK", flush=True)
 
         config = loader.get_adapter_config("cloud")
 
@@ -511,45 +414,22 @@ async def test_gateways(loader, cloud_loader):
             config["gateway_adapter_id"]
             != first.gateway_adapter_id
         ):
+            raise RuntimeError("Gateway configuration mismatch")
 
-            raise RuntimeError(
-                "Gateway configuration mismatch"
-            )
+        print("Gateway configuration: OK", flush=True)
 
-        print(
-            "Gateway configuration: OK",
-            flush=True
-        )
-
-        if not first.unregister_device(
-            "test_device_1"
-        ):
-
-            raise RuntimeError(
-                "Gateway device removal failed"
-            )
+        if not first.unregister_device("test_device_1"):
+            raise RuntimeError("Gateway device removal failed")
 
         if len(first.get_registered_devices()) != 1:
+            raise RuntimeError("Gateway device removal mismatch")
 
-            raise RuntimeError(
-                "Gateway device removal mismatch"
-            )
-
-        print(
-            "Gateway device removal: OK",
-            flush=True
-        )
+        print("Gateway device removal: OK", flush=True)
 
         if provider.token:
+            raise RuntimeError("Unexpected test authorization")
 
-            raise RuntimeError(
-                "Unexpected test authorization"
-            )
-
-        print(
-            "GATEWAY TEST COMPLETE: ALL PASSED",
-            flush=True
-        )
+        print("GATEWAY TEST COMPLETE: ALL PASSED", flush=True)
 
     finally:
 
@@ -572,17 +452,13 @@ def initialize_protocols():
         raise RuntimeError("No protocols loaded")
 
     for protocol in protocols:
-
         print(
             "Available protocol: "
             + protocol["protocol_id"],
             flush=True
         )
 
-    print(
-        "Protocol initialization: OK",
-        flush=True
-    )
+    print("Protocol initialization: OK", flush=True)
 
     return protocol_loader
 
@@ -651,10 +527,7 @@ def test_universal_command(loader, candidates):
             flush=True
         )
 
-    print(
-        "Universal command validation: OK",
-        flush=True
-    )
+    print("Universal command validation: OK", flush=True)
 
 
 def initialize_devices():
@@ -662,15 +535,9 @@ def initialize_devices():
     from app.devices.loader import device_loader
 
     if device_loader.load() < 1:
+        raise RuntimeError("No device adapters loaded")
 
-        raise RuntimeError(
-            "No device adapters loaded"
-        )
-
-    print(
-        "Device initialization: OK",
-        flush=True
-    )
+    print("Device initialization: OK", flush=True)
 
     return device_loader
 
@@ -725,10 +592,7 @@ async def test_devices(
         "Development adapter exposed"
     )
 
-    print(
-        "Device matching and availability: OK",
-        flush=True
-    )
+    print("Device matching and availability: OK", flush=True)
 
     profile = profile_loader.get_profile(
         "anenji_4_2kw_24v"
@@ -810,7 +674,6 @@ async def test_devices(
             devices.append(device)
 
             try:
-
                 loader.create_device(
                     "profiled",
                     info,
@@ -821,17 +684,12 @@ async def test_devices(
                 )
 
             except DeviceOwnershipError:
-
                 pass
 
             else:
-
-                raise RuntimeError(
-                    "Foreign user accepted"
-                )
+                raise RuntimeError("Foreign user accepted")
 
             try:
-
                 loader.create_device(
                     "profiled",
                     info,
@@ -841,17 +699,12 @@ async def test_devices(
                 )
 
             except DeviceCapabilityError:
-
                 pass
 
             else:
-
-                raise RuntimeError(
-                    "Development adapter accessible"
-                )
+                raise RuntimeError("Development adapter accessible")
 
             try:
-
                 loader.create_device(
                     "profiled",
                     info,
@@ -865,14 +718,10 @@ async def test_devices(
                 )
 
             except DeviceCapabilityError:
-
                 pass
 
             else:
-
-                raise RuntimeError(
-                    "Address mismatch accepted"
-                )
+                raise RuntimeError("Address mismatch accepted")
 
         first, second = devices
 
@@ -903,7 +752,6 @@ async def test_devices(
         )
 
         try:
-
             await first._exchange(
                 replace(
                     commands[0],
@@ -912,45 +760,28 @@ async def test_devices(
             )
 
         except DeviceCapabilityError:
-
             pass
 
         else:
-
-            raise RuntimeError(
-                "Write command accepted"
-            )
+            raise RuntimeError("Write command accepted")
 
         try:
-
-            await first.execute_control(
-                "test",
-                {}
-            )
+            await first.execute_control("test", {})
 
         except DeviceCapabilityError:
-
             pass
 
         else:
-
-            raise RuntimeError(
-                "Control accepted"
-            )
+            raise RuntimeError("Control accepted")
 
         try:
-
             await first.read()
 
         except DeviceCompatibilityError:
-
             pass
 
         else:
-
-            raise RuntimeError(
-                "Unverified reading accepted"
-            )
+            raise RuntimeError("Unverified reading accepted")
 
         check(
             providers[0].exchange.await_count == 0,
@@ -1003,7 +834,6 @@ async def test_devices(
         frame += crc.to_bytes(2, "little")
 
         providers[0].exchange.side_effect = None
-
         providers[0].exchange.return_value = frame
 
         result = await first.verify()
@@ -1104,10 +934,7 @@ async def test_devices(
             "Invalid CRC accepted"
         )
 
-        print(
-            "Invalid response rejection: OK",
-            flush=True
-        )
+        print("Invalid response rejection: OK", flush=True)
 
         print(
             "DEVICE TEST COMPLETE: ALL PASSED",
@@ -1117,16 +944,67 @@ async def test_devices(
     finally:
 
         for device in devices:
-
             await device.disconnect()
 
         if gateway is not None:
-
             await gateway.disconnect()
 
         for provider in providers:
-
             await provider.close()
+
+
+async def run_device_manager_test():
+
+    print(
+        "Preparing device manager test",
+        flush=True
+    )
+
+    try:
+
+        from app.devices.manager_test import (
+            device_manager_test
+        )
+
+        result = await asyncio.wait_for(
+            device_manager_test.run(),
+            timeout=30
+        )
+
+        if result.get("status") == "passed":
+
+            print(
+                "DEVICE MANAGER STARTUP TEST: PASSED",
+                flush=True
+            )
+
+            return True
+
+        print(
+            "DEVICE MANAGER STARTUP TEST: REVIEW REQUIRED",
+            flush=True
+        )
+
+        return False
+
+    except asyncio.TimeoutError:
+
+        print(
+            "DEVICE MANAGER STARTUP TEST: TIMEOUT",
+            flush=True
+        )
+
+        return False
+
+    except Exception as error:
+
+        print(
+            "DEVICE MANAGER STARTUP TEST ERROR: "
+            + type(error).__name__,
+            flush=True
+        )
+
+        return False
 
 
 async def run_live_device_test():
@@ -1188,7 +1066,7 @@ async def run_live_device_test():
 async def lifespan(app: FastAPI):
 
     print(
-        "Inverter Monitor v0.17.0 starting",
+        "Inverter Monitor v0.18.0 starting",
         flush=True
     )
 
@@ -1228,9 +1106,7 @@ async def lifespan(app: FastAPI):
 
         transport_loader = initialize_transports()
 
-        await test_transports(
-            transport_loader
-        )
+        await test_transports(transport_loader)
 
     except Exception as error:
 
@@ -1244,9 +1120,7 @@ async def lifespan(app: FastAPI):
 
         cloud_loader = initialize_clouds()
 
-        await test_cloud_instances(
-            cloud_loader
-        )
+        await test_cloud_instances(cloud_loader)
 
     except Exception as error:
 
@@ -1261,10 +1135,7 @@ async def lifespan(app: FastAPI):
         gateway_loader = initialize_gateways()
 
         if cloud_loader is None:
-
-            raise RuntimeError(
-                "Cloud loader unavailable"
-            )
+            raise RuntimeError("Cloud loader unavailable")
 
         await test_gateways(
             gateway_loader,
@@ -1373,6 +1244,8 @@ async def lifespan(app: FastAPI):
             flush=True
         )
 
+    await run_device_manager_test()
+
     if device_tests_passed:
 
         try:
@@ -1424,17 +1297,11 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-
     title="Inverter Monitor",
-
-    version="0.17.0",
-
+    version="0.18.0",
     lifespan=lifespan,
-
     docs_url=None,
-
     redoc_url=None,
-
     openapi_url=None
 )
 
@@ -1468,53 +1335,32 @@ async def temporary_live(
         )
 
     fields = [
-
         "timestamp",
-
         "operating_mode",
-
         "grid_voltage",
-
         "grid_power",
-
         "output_voltage",
-
         "load_power",
-
         "load_percent",
-
         "battery_voltage",
-
         "battery_current",
-
         "battery_power",
-
         "battery_charge_power",
-
         "battery_discharge_power",
-
         "solar_voltage",
-
         "solar_current",
-
         "solar_power",
-
         "inverter_temperature",
-
         "dc_temperature"
     ]
 
     result = {
-
         field: poller.latest.get(field)
-
         for field in fields
     }
 
     return JSONResponse(
-
         content=jsonable_encoder(result),
-
         headers={
             "Cache-Control": "no-store"
         }
@@ -1538,9 +1384,7 @@ async def temporary_statistics(
         ) from None
 
     return JSONResponse(
-
         content=jsonable_encoder(result),
-
         headers={
             "Cache-Control": "no-store"
         }
