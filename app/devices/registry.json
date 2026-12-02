@@ -1,0 +1,206 @@
+{
+  "schema_version": 1,
+  "registry_version": "1.0.0",
+
+  "adapters": [
+    {
+      "device_adapter_id": "profiled",
+      "device_adapter_name": "Profile Based Device",
+      "device_adapter_version": "1.0.0",
+
+      "module": "app.devices.profiled",
+      "class": "ProfiledDevice",
+
+      "enabled": true,
+      "available_for_users": false,
+
+      "device_types": [
+        "hybrid_inverter",
+        "solar_inverter",
+        "battery_inverter",
+        "battery",
+        "bms",
+        "energy_meter",
+        "charge_controller",
+        "energy_controller",
+        "unknown"
+      ],
+
+      "connection_modes": [
+        "cloud"
+      ],
+
+      "connection_routes": [
+        "cloud_direct",
+        "cloud_gateway"
+      ],
+
+      "requirements": {
+        "device_information": true,
+        "device_connection": true,
+        "user_id": true,
+        "device_profile": true,
+        "device_protocol": true,
+        "cloud_provider": true,
+        "gateway": false,
+        "separate_transport": false
+      },
+
+      "capabilities": {
+        "live_monitoring": true,
+        "historical_data": false,
+        "energy_statistics": false,
+        "device_verification": true,
+        "device_control": false,
+        "automatic_control": false,
+        "automatic_discovery": false,
+        "cloud_connection": true,
+        "direct_connection": false,
+        "gateway_connection": true,
+        "solar_monitoring": null,
+        "grid_monitoring": null,
+        "battery_monitoring": null,
+        "load_monitoring": null,
+        "temperature_monitoring": null,
+        "fault_monitoring": null,
+        "energy_counters": null
+      },
+
+      "compatibility": {
+        "status": "development",
+        "manufacturer_independent": true,
+        "model_independent": true,
+        "provider_independent": true,
+        "protocol_independent": true,
+        "gateway_independent": true,
+        "profile_required": true,
+        "device_type_verification_required": true,
+        "automatic_matching": true
+      },
+
+      "verification": {
+        "required": true,
+        "read_only": true,
+        "validate_profile": true,
+        "validate_protocol": true,
+        "validate_connection": true,
+        "validate_response": true,
+        "validate_device_identity": true,
+        "validate_measurement_values": true,
+        "minimum_successful_samples": 3,
+        "allow_unverified_monitoring": false,
+        "allow_unverified_control": false
+      },
+
+      "security": {
+        "require_user_ownership": true,
+        "require_connection_ownership": true,
+        "require_cloud_account_ownership": true,
+        "require_gateway_ownership": true,
+        "require_protocol_validation": true,
+        "require_profile_validation": true,
+        "isolate_user_devices": true,
+        "isolate_device_measurements": true,
+        "allow_read_commands": true,
+        "allow_write_commands": false,
+        "allow_direct_user_commands": false,
+        "allow_credentials_in_profiles": false,
+        "allow_credentials_in_device_metadata": false,
+        "allow_credentials_in_logs": false
+      }
+    }
+  ],
+
+  "device_types": {
+    "hybrid_inverter": {
+      "name": "Hybrid Inverter",
+      "name_uk": "Гібридний інвертор",
+      "category": "inverter"
+    },
+
+    "solar_inverter": {
+      "name": "Solar Inverter",
+      "name_uk": "Сонячний інвертор",
+      "category": "inverter"
+    },
+
+    "battery_inverter": {
+      "name": "Battery Inverter",
+      "name_uk": "Акумуляторний інвертор",
+      "category": "inverter"
+    },
+
+    "battery": {
+      "name": "Battery",
+      "name_uk": "Акумулятор",
+      "category": "energy_storage"
+    },
+
+    "bms": {
+      "name": "Battery Management System",
+      "name_uk": "Система керування акумулятором",
+      "category": "energy_storage"
+    },
+
+    "energy_meter": {
+      "name": "Energy Meter",
+      "name_uk": "Лічильник електроенергії",
+      "category": "meter"
+    },
+
+    "charge_controller": {
+      "name": "Charge Controller",
+      "name_uk": "Контролер заряду",
+      "category": "controller"
+    },
+
+    "energy_controller": {
+      "name": "Energy Controller",
+      "name_uk": "Контролер енергосистеми",
+      "category": "controller"
+    },
+
+    "unknown": {
+      "name": "Unknown Device",
+      "name_uk": "Невідомий пристрій",
+      "category": "unknown"
+    }
+  },
+
+  "connection_modes": {
+    "cloud": {
+      "name": "Cloud Connection",
+      "name_uk": "Хмарне підключення",
+      "enabled": true
+    },
+
+    "direct": {
+      "name": "Direct Connection",
+      "name_uk": "Пряме підключення",
+      "enabled": false
+    }
+  },
+
+  "discovery": {
+    "automatic_device_detection": true,
+    "automatic_adapter_matching": true,
+    "automatic_profile_matching": true,
+    "automatic_protocol_matching": true,
+    "allow_manual_selection": true,
+    "allow_unknown_devices": true,
+    "allow_devices_without_gateway": true,
+    "allow_multiple_devices_per_user": true,
+    "allow_multiple_cloud_accounts": true,
+    "allow_multiple_gateways": true,
+    "require_read_verification": true,
+    "allow_write_during_discovery": false
+  },
+
+  "loading": {
+    "automatic": true,
+    "validate_interface": true,
+    "validate_version": true,
+    "reject_duplicates": true,
+    "allow_external_modules": false
+  }
+}
