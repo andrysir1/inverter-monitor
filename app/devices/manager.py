@@ -4,9 +4,11 @@ from app.devices.base import (
     Device,
     DeviceInfo,
     DeviceConnection,
+    DeviceMeasurement,
     DeviceOwnershipError,
     DeviceCapabilityError,
-    DeviceConnectionError
+    DeviceConnectionError,
+    DeviceResponseError
 )
 
 from app.devices.loader import device_loader
@@ -27,11 +29,13 @@ class DeviceManager:
     def validate_identifier(self, value, name):
 
         if not isinstance(value, str):
+
             raise DeviceCapabilityError(
                 f"Invalid {name}"
             )
 
         if not value.strip():
+
             raise DeviceCapabilityError(
                 f"Missing {name}"
             )
@@ -69,11 +73,29 @@ class DeviceManager:
                 "Device unavailable"
             )
 
+        return device
+
+    async def validate_registered_owner(
+        self,
+        device,
+        user_id,
+        device_id
+    ):
+
+        info = await device.get_device_info()
+
         device.validate_ownership(
+            info,
             user_id
         )
 
-        return device
+        if info.device_id != device_id:
+
+            raise DeviceOwnershipError(
+                "Device identity mismatch"
+            )
+
+        return info
 
     async def register_device(
         self,
@@ -126,6 +148,11 @@ class DeviceManager:
                 "Connection device mismatch"
             )
 
+        self.validate_identifier(
+            connection.connection_id,
+            "connection ID"
+        )
+
         connection_key = (
             user_id,
             connection.connection_id
@@ -167,7 +194,19 @@ class DeviceManager:
                 )
 
             device.validate_ownership(
+                device_info,
                 user_id
+            )
+
+            device.validate_connection(
+                device_info,
+                connection
+            )
+
+            info = await self.validate_registered_owner(
+                device,
+                user_id,
+                device_info.device_id
             )
 
             self._devices[key] = device
@@ -178,7 +217,7 @@ class DeviceManager:
 
             self._locks[key] = asyncio.Lock()
 
-        return await device.get_device_info()
+        return info
 
     async def get_device_info(
         self,
@@ -208,7 +247,11 @@ class DeviceManager:
                     "Device unavailable"
                 )
 
-            return await device.get_device_info()
+            return await self.validate_registered_owner(
+                device,
+                user_id,
+                device_id
+            )
 
     async def list_devices(self, user_id):
 
@@ -300,8 +343,10 @@ class DeviceManager:
                     "Device manager is closing"
                 )
 
-            device.validate_ownership(
-                user_id
+            info = await self.validate_registered_owner(
+                device,
+                user_id,
+                device_id
             )
 
             method = getattr(
@@ -312,6 +357,15 @@ class DeviceManager:
             result = await method()
 
             if operation == "read":
+
+                if not isinstance(
+                    result,
+                    DeviceMeasurement
+                ):
+
+                    raise DeviceResponseError(
+                        "Invalid measurement result"
+                    )
 
                 if result.user_id != user_id:
 
@@ -324,6 +378,11 @@ class DeviceManager:
                     raise DeviceOwnershipError(
                         "Measurement device mismatch"
                     )
+
+                device.validate_measurement(
+                    info,
+                    result
+                )
 
             return result
 
@@ -409,6 +468,28 @@ class DeviceManager:
 
         async with lock:
 
+            if self._devices.get(key) is not device:
+
+                raise DeviceOwnershipError(
+                    "Device unavailable"
+                )
+
+            await self.validate_registered_owner(
+                device,
+                user_id,
+                device_id
+            )
+
+            disconnect_error = False
+
+            try:
+
+                await device.disconnect()
+
+            except Exception:
+
+                disconnect_error = True
+
             async with self._lock:
 
                 if self._devices.get(key) is not device:
@@ -441,15 +522,11 @@ class DeviceManager:
                     None
                 )
 
-            try:
-
-                await device.disconnect()
-
-            except Exception:
+            if disconnect_error:
 
                 raise DeviceConnectionError(
                     "Device removed but disconnect failed"
-                ) from None
+                )
 
         return True
 
@@ -497,11 +574,17 @@ class DeviceManager:
                 unknown += 1
 
         return {
+
             "registered_devices": len(devices),
+
             "connected_devices": connected,
+
             "verified_devices": verified,
+
             "online_devices": online,
+
             "offline_devices": offline,
+
             "unknown_status_devices": unknown
         }
 
@@ -534,7 +617,9 @@ class DeviceManager:
                 errors += 1
 
         return {
+
             "removed_devices": removed,
+
             "disconnect_errors": errors
         }
 
