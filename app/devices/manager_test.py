@@ -11,7 +11,8 @@ from app.devices.base import (
     DeviceVerification,
     DeviceOwnershipError,
     DeviceCapabilityError,
-    DeviceConnectionError
+    DeviceConnectionError,
+    DeviceResponseError
 )
 
 from app.devices.manager import DeviceManager
@@ -25,6 +26,13 @@ class TestDevice(Device):
 
     def __init__(self, device, connection):
 
+        self.validate_device(device)
+
+        self.validate_connection(
+            device,
+            connection
+        )
+
         self.device = device
         self.connection = connection
 
@@ -34,21 +42,6 @@ class TestDevice(Device):
         self.active_reads = 0
         self.maximum_active_reads = 0
         self.read_count = 0
-
-        self.validate_device(device)
-
-        self.validate_connection(
-            connection,
-            device
-        )
-
-    def validate_ownership(self, user_id):
-
-        if self.device.user_id != user_id:
-
-            raise DeviceOwnershipError(
-                "Device ownership mismatch"
-            )
 
     async def connect(self):
 
@@ -111,7 +104,7 @@ class TestDevice(Device):
                 0
             )
 
-            return DeviceMeasurement(
+            measurement = DeviceMeasurement(
                 device_id=self.device.device_id,
                 user_id=self.device.user_id,
                 values={
@@ -122,6 +115,13 @@ class TestDevice(Device):
                 profile_id=self.device.profile_id,
                 protocol_id=self.device.protocol_id
             )
+
+            self.validate_measurement(
+                self.device,
+                measurement
+            )
+
+            return measurement
 
         finally:
 
@@ -221,6 +221,8 @@ class DeviceManagerTest:
 
         created_devices = {}
 
+        stage = "initialization"
+
         def create_test_device(
             adapter_id,
             device,
@@ -235,6 +237,7 @@ class DeviceManagerTest:
             )
 
             instance.validate_ownership(
+                device,
                 user_id
             )
 
@@ -255,6 +258,8 @@ class DeviceManagerTest:
                 "app.devices.manager.device_loader.create_device",
                 side_effect=create_test_device
             ):
+
+                stage = "device registration"
 
                 device_a, connection_a = (
                     self.make_device(
@@ -301,6 +306,8 @@ class DeviceManagerTest:
                     len(created_devices) == 3,
                     "Three devices registered"
                 )
+
+                stage = "user isolation"
 
                 user_a_devices = (
                     await manager.list_devices(
@@ -371,6 +378,8 @@ class DeviceManagerTest:
                     "Invalid owner registration blocked"
                 )
 
+                stage = "duplicate protection"
+
                 await self.expect_error(
                     manager.register_device(
                         user_id="test_user_a",
@@ -403,6 +412,8 @@ class DeviceManagerTest:
                     DeviceCapabilityError,
                     "Duplicate connection blocked"
                 )
+
+                stage = "connection and verification"
 
                 await self.expect_error(
                     manager.read_device(
@@ -446,6 +457,8 @@ class DeviceManagerTest:
                         f"Verification {device.device_id}"
                     )
 
+                stage = "independent measurements"
+
                 results = await asyncio.gather(
                     manager.read_device(
                         "test_user_a",
@@ -481,6 +494,8 @@ class DeviceManagerTest:
                     "Measurement ownership"
                 )
 
+                stage = "concurrent operations"
+
                 await asyncio.gather(
                     *[
                         manager.read_device(
@@ -504,6 +519,8 @@ class DeviceManagerTest:
                     instance.read_count == 6,
                     "All queued readings completed"
                 )
+
+                stage = "measurement protection"
 
                 invalid_measurement = DeviceMeasurement(
                     device_id="device_1",
@@ -530,6 +547,73 @@ class DeviceManagerTest:
                         "Foreign measurement blocked"
                     )
 
+                wrong_device_measurement = DeviceMeasurement(
+                    device_id="device_2",
+                    user_id="test_user_a",
+                    values={
+                        "solar_power": 600
+                    }
+                )
+
+                with patch.object(
+                    instance,
+                    "read",
+                    new=AsyncMock(
+                        return_value=wrong_device_measurement
+                    )
+                ):
+
+                    await self.expect_error(
+                        manager.read_device(
+                            "test_user_a",
+                            "device_1"
+                        ),
+                        DeviceOwnershipError,
+                        "Wrong device measurement blocked"
+                    )
+
+                with patch.object(
+                    instance,
+                    "read",
+                    new=AsyncMock(
+                        return_value=None
+                    )
+                ):
+
+                    await self.expect_error(
+                        manager.read_device(
+                            "test_user_a",
+                            "device_1"
+                        ),
+                        DeviceResponseError,
+                        "Invalid measurement type blocked"
+                    )
+
+                empty_measurement = DeviceMeasurement(
+                    device_id="device_1",
+                    user_id="test_user_a",
+                    values={}
+                )
+
+                with patch.object(
+                    instance,
+                    "read",
+                    new=AsyncMock(
+                        return_value=empty_measurement
+                    )
+                ):
+
+                    await self.expect_error(
+                        manager.read_device(
+                            "test_user_a",
+                            "device_1"
+                        ),
+                        DeviceResponseError,
+                        "Empty measurement blocked"
+                    )
+
+                stage = "control protection"
+
                 await self.expect_error(
                     manager.execute_operation(
                         "test_user_a",
@@ -539,6 +623,8 @@ class DeviceManagerTest:
                     DeviceCapabilityError,
                     "Control operation blocked"
                 )
+
+                stage = "user summary"
 
                 summary = await manager.get_user_summary(
                     "test_user_a"
@@ -551,6 +637,8 @@ class DeviceManagerTest:
                     and summary["online_devices"] == 2,
                     "User device summary"
                 )
+
+                stage = "device disconnection"
 
                 await manager.disconnect_device(
                     "test_user_a",
@@ -567,6 +655,8 @@ class DeviceManagerTest:
                     and not status.verified,
                     "Device disconnection"
                 )
+
+                stage = "device removal"
 
                 await manager.unregister_device(
                     "test_user_a",
@@ -608,6 +698,8 @@ class DeviceManagerTest:
                     "Connection reusable after removal"
                 )
 
+                stage = "manager shutdown"
+
                 shutdown = await manager.shutdown()
 
                 self.check(
@@ -645,13 +737,23 @@ class DeviceManagerTest:
 
             print(
                 "MANAGER TEST ERROR"
+                f" | Stage={stage}"
                 f" | Type={type(error).__name__}",
                 flush=True
             )
 
         finally:
 
-            await manager.shutdown()
+            cleanup = await manager.shutdown()
+
+            if cleanup["disconnect_errors"]:
+
+                self.failed += 1
+
+                print(
+                    "MANAGER TEST CLEANUP ERROR",
+                    flush=True
+                )
 
         success = self.failed == 0
 
