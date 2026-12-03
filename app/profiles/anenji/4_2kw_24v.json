@@ -144,7 +144,7 @@
 
     "solar_current": {
       "address": 220,
-      "type": "uint16",
+      "type": "int16",
       "scale": 0.1,
       "unit": "A"
     },
@@ -175,6 +175,129 @@
       "type": "uint16",
       "scale": 1,
       "unit": "C"
+    }
+  },
+
+  "verification_limits": {
+
+    "grid_voltage": {
+      "required": true,
+      "minimum": 0,
+      "maximum": 300
+    },
+
+    "grid_frequency": {
+      "required": true,
+      "minimum": 0,
+      "maximum": 70
+    },
+
+    "grid_power": {
+      "required": true,
+      "minimum": -10000,
+      "maximum": 10000
+    },
+
+    "inverter_voltage": {
+      "required": true,
+      "minimum": 0,
+      "maximum": 300
+    },
+
+    "inverter_current": {
+      "required": true,
+      "minimum": -60,
+      "maximum": 60
+    },
+
+    "inverter_frequency": {
+      "required": true,
+      "minimum": 0,
+      "maximum": 70
+    },
+
+    "inverter_power": {
+      "required": true,
+      "minimum": 0,
+      "maximum": 10000
+    },
+
+    "output_voltage": {
+      "required": true,
+      "minimum": 0,
+      "maximum": 300
+    },
+
+    "output_current": {
+      "required": true,
+      "minimum": -60,
+      "maximum": 60
+    },
+
+    "output_frequency": {
+      "required": true,
+      "minimum": 0,
+      "maximum": 70
+    },
+
+    "load_power": {
+      "required": true,
+      "minimum": -10000,
+      "maximum": 10000
+    },
+
+    "battery_voltage": {
+      "required": true,
+      "minimum": 0,
+      "maximum": 35
+    },
+
+    "battery_current": {
+      "required": true,
+      "minimum": -400,
+      "maximum": 400
+    },
+
+    "battery_power": {
+      "required": true,
+      "minimum": -10000,
+      "maximum": 10000
+    },
+
+    "solar_voltage": {
+      "required": true,
+      "minimum": 0,
+      "maximum": 600
+    },
+
+    "solar_current": {
+      "required": true,
+      "minimum": -100,
+      "maximum": 100
+    },
+
+    "solar_power": {
+      "required": true,
+      "minimum": -10000,
+      "maximum": 10000
+    },
+
+    "load_percent": {
+      "required": true,
+      "minimum": 0,
+      "maximum": 250
+    },
+
+    "dc_temperature": {
+      "required": true,
+      "minimum": 0,
+      "maximum": 150
+    },
+
+    "inverter_temperature": {
+      "required": true,
+      "minimum": 0,
+      "maximum": 150
     }
   },
 
