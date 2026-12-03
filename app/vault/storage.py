@@ -1,8 +1,7 @@
 from datetime import datetime, timezone
-
 from typing import Optional, List
 
-from app.database import database
+from app.core.transactions import transactions
 
 from app.vault.base import (
     SecretReference,
@@ -27,10 +26,8 @@ from app.vault.base import (
 class PostgreSQLVaultStorage(VaultStorage):
 
     storage_id = "postgresql"
-
     storage_name = "PostgreSQL Vault Storage"
-
-    storage_version = "1.0.0"
+    storage_version = "1.1.0"
 
     # ======================================
     # DATABASE CONNECTION
@@ -38,13 +35,13 @@ class PostgreSQLVaultStorage(VaultStorage):
 
     def get_pool(self):
 
-        if database.pool is None:
+        try:
+            return transactions.get_pool()
 
+        except Exception as error:
             raise VaultStorageError(
                 "Database not connected"
-            )
-
-        return database.pool
+            ) from error
 
     # ======================================
     # DATABASE INITIALIZATION
@@ -52,113 +49,102 @@ class PostgreSQLVaultStorage(VaultStorage):
 
     async def initialize(self):
 
-        pool = self.get_pool()
+        async with transactions.transaction() as conn:
 
-        async with pool.acquire() as conn:
+            await conn.execute("""
+                CREATE TABLE IF NOT EXISTS
+                vault_secrets (
 
-            async with conn.transaction():
+                    user_id TEXT NOT NULL,
+                    secret_id TEXT NOT NULL,
+                    resource_type TEXT NOT NULL,
+                    resource_id TEXT NOT NULL,
+                    secret_type TEXT NOT NULL,
 
-                await conn.execute("""
-                    CREATE TABLE IF NOT EXISTS
-                    vault_secrets (
+                    version INTEGER NOT NULL
+                        DEFAULT 1,
 
-                        user_id TEXT NOT NULL,
+                    key_id TEXT NOT NULL,
+                    algorithm TEXT NOT NULL,
+                    ciphertext BYTEA NOT NULL,
+                    nonce BYTEA NOT NULL,
 
-                        secret_id TEXT NOT NULL,
+                    format_version INTEGER NOT NULL
+                        DEFAULT 1,
 
-                        resource_type TEXT NOT NULL,
+                    enabled BOOLEAN NOT NULL
+                        DEFAULT TRUE,
 
-                        resource_id TEXT NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL
+                        DEFAULT NOW(),
 
-                        secret_type TEXT NOT NULL,
+                    updated_at TIMESTAMPTZ NOT NULL
+                        DEFAULT NOW(),
 
-                        version INTEGER NOT NULL
-                            DEFAULT 1,
+                    expires_at TIMESTAMPTZ,
 
-                        key_id TEXT NOT NULL,
+                    PRIMARY KEY (
+                        user_id,
+                        secret_id
+                    ),
 
-                        algorithm TEXT NOT NULL,
-
-                        ciphertext BYTEA NOT NULL,
-
-                        nonce BYTEA NOT NULL,
-
-                        format_version INTEGER NOT NULL
-                            DEFAULT 1,
-
-                        enabled BOOLEAN NOT NULL
-                            DEFAULT TRUE,
-
-                        created_at TIMESTAMPTZ NOT NULL
-                            DEFAULT NOW(),
-
-                        updated_at TIMESTAMPTZ NOT NULL
-                            DEFAULT NOW(),
-
-                        expires_at TIMESTAMPTZ,
-
-                        PRIMARY KEY (
-                            user_id,
-                            secret_id
-                        ),
-
-                        UNIQUE (
-                            user_id,
-                            resource_type,
-                            resource_id,
-                            secret_type
-                        ),
-
-                        FOREIGN KEY (user_id)
-                            REFERENCES users(id)
-                            ON DELETE CASCADE,
-
-                        CHECK (version >= 1),
-
-                        CHECK (format_version >= 1),
-
-                        CHECK (
-                            OCTET_LENGTH(ciphertext)
-                            BETWEEN 1 AND 131072
-                        ),
-
-                        CHECK (
-                            OCTET_LENGTH(nonce)
-                            BETWEEN 1 AND 64
-                        )
-                    )
-                """)
-
-                await conn.execute("""
-                    CREATE INDEX IF NOT EXISTS
-                    idx_vault_resource
-
-                    ON vault_secrets (
+                    UNIQUE (
                         user_id,
                         resource_type,
-                        resource_id
+                        resource_id,
+                        secret_type
+                    ),
+
+                    FOREIGN KEY (user_id)
+                        REFERENCES users(id)
+                        ON DELETE CASCADE,
+
+                    CHECK (version >= 1),
+
+                    CHECK (format_version >= 1),
+
+                    CHECK (
+                        OCTET_LENGTH(ciphertext)
+                        BETWEEN 1 AND 131072
+                    ),
+
+                    CHECK (
+                        OCTET_LENGTH(nonce)
+                        BETWEEN 1 AND 64
                     )
-                """)
+                )
+            """)
 
-                await conn.execute("""
-                    CREATE INDEX IF NOT EXISTS
-                    idx_vault_key
+            await conn.execute("""
+                CREATE INDEX IF NOT EXISTS
+                idx_vault_resource
 
-                    ON vault_secrets (
-                        key_id
-                    )
-                """)
+                ON vault_secrets (
+                    user_id,
+                    resource_type,
+                    resource_id
+                )
+            """)
 
-                await conn.execute("""
-                    CREATE INDEX IF NOT EXISTS
-                    idx_vault_expiration
+            await conn.execute("""
+                CREATE INDEX IF NOT EXISTS
+                idx_vault_key
 
-                    ON vault_secrets (
-                        expires_at
-                    )
+                ON vault_secrets (
+                    key_id
+                )
+            """)
 
-                    WHERE expires_at IS NOT NULL
-                """)
+            await conn.execute("""
+                CREATE INDEX IF NOT EXISTS
+                idx_vault_expiration
+
+                ON vault_secrets (
+                    expires_at
+                )
+
+                WHERE expires_at IS NOT NULL
+            """)
 
         print(
             "Vault storage initialized: OK",
@@ -169,13 +155,9 @@ class PostgreSQLVaultStorage(VaultStorage):
     # VALIDATION
     # ======================================
 
-    def validate_expiration(
-        self,
-        expires_at
-    ):
+    def validate_expiration(self, expires_at):
 
         if expires_at is None:
-
             return
 
         VaultValidation.validate_datetime(
@@ -183,19 +165,13 @@ class PostgreSQLVaultStorage(VaultStorage):
             "expiration time"
         )
 
-        if expires_at <= datetime.now(
-            timezone.utc
-        ):
+        if expires_at <= datetime.now(timezone.utc):
 
             raise VaultValidationError(
                 "Expiration must be in the future"
             )
 
-    def validate_access(
-        self,
-        user_id,
-        reference
-    ):
+    def validate_access(self, user_id, reference):
 
         VaultValidation.validate_ownership(
             reference,
@@ -209,17 +185,11 @@ class PostgreSQLVaultStorage(VaultStorage):
     def decode_reference(self, row):
 
         reference = SecretReference(
-
             secret_id=row["secret_id"],
-
             user_id=row["user_id"],
-
             resource_type=row["resource_type"],
-
             resource_id=row["resource_id"],
-
             secret_type=row["secret_type"],
-
             version=row["version"]
         )
 
@@ -232,19 +202,12 @@ class PostgreSQLVaultStorage(VaultStorage):
     def decode_info(self, row):
 
         info = SecretInfo(
-
             reference=self.decode_reference(row),
-
             key_id=row["key_id"],
-
             encryption_algorithm=row["algorithm"],
-
             created_at=row["created_at"],
-
             updated_at=row["updated_at"],
-
             expires_at=row["expires_at"],
-
             enabled=row["enabled"]
         )
 
@@ -257,24 +220,12 @@ class PostgreSQLVaultStorage(VaultStorage):
     def decode_encrypted(self, row):
 
         encrypted = EncryptedSecret(
-
             reference=self.decode_reference(row),
-
             key_id=row["key_id"],
-
             algorithm=row["algorithm"],
-
-            ciphertext=bytes(
-                row["ciphertext"]
-            ),
-
-            nonce=bytes(
-                row["nonce"]
-            ),
-
-            format_version=row[
-                "format_version"
-            ]
+            ciphertext=bytes(row["ciphertext"]),
+            nonce=bytes(row["nonce"]),
+            format_version=row["format_version"]
         )
 
         VaultValidation.validate_encrypted(
@@ -299,17 +250,11 @@ class PostgreSQLVaultStorage(VaultStorage):
         )
 
         return (
-
             user_id,
-
             reference.secret_id,
-
             reference.resource_type,
-
             reference.resource_id,
-
             reference.secret_type,
-
             reference.version
         )
 
@@ -345,9 +290,7 @@ class PostgreSQLVaultStorage(VaultStorage):
                 "Initial secret version must be 1"
             )
 
-        pool = self.get_pool()
-
-        row = await pool.fetchrow("""
+        row = await transactions.fetchrow("""
             INSERT INTO vault_secrets (
 
                 user_id,
@@ -362,11 +305,9 @@ class PostgreSQLVaultStorage(VaultStorage):
                 nonce,
                 format_version,
                 expires_at
-
             )
 
             SELECT
-
                 $1, $2, $3, $4,
                 $5, $6, $7, $8,
                 $9, $10, $11, $12
@@ -377,7 +318,6 @@ class PostgreSQLVaultStorage(VaultStorage):
                 AND is_active = TRUE
 
             RETURNING
-
                 user_id,
                 secret_id,
                 resource_type,
@@ -391,29 +331,17 @@ class PostgreSQLVaultStorage(VaultStorage):
                 updated_at,
                 expires_at
         """,
-
             user_id,
-
             reference.secret_id,
-
             reference.resource_type,
-
             reference.resource_id,
-
             reference.secret_type,
-
             reference.version,
-
             encrypted.key_id,
-
             encrypted.algorithm,
-
             encrypted.ciphertext,
-
             encrypted.nonce,
-
             encrypted.format_version,
-
             expires_at
         )
 
@@ -440,11 +368,8 @@ class PostgreSQLVaultStorage(VaultStorage):
             reference
         )
 
-        pool = self.get_pool()
-
-        row = await pool.fetchrow("""
+        row = await transactions.fetchrow("""
             SELECT
-
                 s.user_id,
                 s.secret_id,
                 s.resource_type,
@@ -495,9 +420,7 @@ class PostgreSQLVaultStorage(VaultStorage):
             reference
         )
 
-        pool = self.get_pool()
-
-        row = await pool.fetchrow("""
+        row = await transactions.fetchrow("""
             SELECT s.*
 
             FROM vault_secrets s
@@ -550,9 +473,7 @@ class PostgreSQLVaultStorage(VaultStorage):
         )
 
         VaultValidation.validate_next_version(
-
             current_reference,
-
             replacement.reference
         )
 
@@ -560,27 +481,17 @@ class PostgreSQLVaultStorage(VaultStorage):
             expires_at
         )
 
-        pool = self.get_pool()
-
-        row = await pool.fetchrow("""
+        row = await transactions.fetchrow("""
             UPDATE vault_secrets s
 
             SET
-
                 version = $7,
-
                 key_id = $8,
-
                 algorithm = $9,
-
                 ciphertext = $10,
-
                 nonce = $11,
-
                 format_version = $12,
-
                 expires_at = $13,
-
                 updated_at = NOW()
 
             WHERE s.user_id = $1
@@ -591,17 +502,13 @@ class PostgreSQLVaultStorage(VaultStorage):
                 AND s.version = $6
 
                 AND EXISTS (
-
                     SELECT 1
-
                     FROM users u
-
                     WHERE u.id = s.user_id
                         AND u.is_active = TRUE
                 )
 
             RETURNING
-
                 s.user_id,
                 s.secret_id,
                 s.resource_type,
@@ -615,21 +522,13 @@ class PostgreSQLVaultStorage(VaultStorage):
                 s.updated_at,
                 s.expires_at
         """,
-
             *params,
-
             replacement.reference.version,
-
             replacement.key_id,
-
             replacement.algorithm,
-
             replacement.ciphertext,
-
             replacement.nonce,
-
             replacement.format_version,
-
             expires_at
         )
 
@@ -667,11 +566,8 @@ class PostgreSQLVaultStorage(VaultStorage):
             "resource ID"
         )
 
-        pool = self.get_pool()
-
-        rows = await pool.fetch("""
+        rows = await transactions.fetch("""
             SELECT
-
                 s.user_id,
                 s.secret_id,
                 s.resource_type,
@@ -697,18 +593,13 @@ class PostgreSQLVaultStorage(VaultStorage):
 
             ORDER BY s.secret_type
         """,
-
             user_id,
-
             resource_type,
-
             resource_id
         )
 
         return [
-
             self.decode_info(row)
-
             for row in rows
         ]
 
@@ -734,15 +625,11 @@ class PostgreSQLVaultStorage(VaultStorage):
                 "Invalid enabled status"
             )
 
-        pool = self.get_pool()
-
-        row = await pool.fetchrow("""
+        row = await transactions.fetchrow("""
             UPDATE vault_secrets s
 
             SET
-
                 enabled = $7,
-
                 updated_at = NOW()
 
             WHERE s.user_id = $1
@@ -753,17 +640,13 @@ class PostgreSQLVaultStorage(VaultStorage):
                 AND s.version = $6
 
                 AND EXISTS (
-
                     SELECT 1
-
                     FROM users u
-
                     WHERE u.id = s.user_id
                         AND u.is_active = TRUE
                 )
 
             RETURNING
-
                 s.user_id,
                 s.secret_id,
                 s.resource_type,
@@ -777,9 +660,7 @@ class PostgreSQLVaultStorage(VaultStorage):
                 s.updated_at,
                 s.expires_at
         """,
-
             *params,
-
             enabled
         )
 
@@ -806,9 +687,7 @@ class PostgreSQLVaultStorage(VaultStorage):
             reference
         )
 
-        pool = self.get_pool()
-
-        row = await pool.fetchrow("""
+        row = await transactions.fetchrow("""
             DELETE FROM vault_secrets s
 
             WHERE s.user_id = $1
@@ -819,11 +698,8 @@ class PostgreSQLVaultStorage(VaultStorage):
                 AND s.version = $6
 
                 AND EXISTS (
-
                     SELECT 1
-
                     FROM users u
-
                     WHERE u.id = s.user_id
                         AND u.is_active = TRUE
                 )
@@ -871,23 +747,15 @@ class PostgreSQLVaultStorage(VaultStorage):
                 "Replacement key must be different"
             )
 
-        pool = self.get_pool()
-
-        row = await pool.fetchrow("""
+        row = await transactions.fetchrow("""
             UPDATE vault_secrets s
 
             SET
-
                 key_id = $8,
-
                 algorithm = $9,
-
                 ciphertext = $10,
-
                 nonce = $11,
-
                 format_version = $12,
-
                 updated_at = NOW()
 
             WHERE s.user_id = $1
@@ -899,17 +767,13 @@ class PostgreSQLVaultStorage(VaultStorage):
                 AND s.key_id = $7
 
                 AND EXISTS (
-
                     SELECT 1
-
                     FROM users u
-
                     WHERE u.id = s.user_id
                         AND u.is_active = TRUE
                 )
 
             RETURNING
-
                 s.user_id,
                 s.secret_id,
                 s.resource_type,
@@ -923,19 +787,12 @@ class PostgreSQLVaultStorage(VaultStorage):
                 s.updated_at,
                 s.expires_at
         """,
-
             *params,
-
             expected_key_id,
-
             replacement.key_id,
-
             replacement.algorithm,
-
             replacement.ciphertext,
-
             replacement.nonce,
-
             replacement.format_version
         )
 
@@ -954,29 +811,25 @@ class PostgreSQLVaultStorage(VaultStorage):
     def get_capabilities(self):
 
         return {
-
             "encrypted_storage": True,
-
             "plaintext_storage": False,
-
             "ownership_validation": True,
-
             "resource_isolation": True,
-
             "version_control": True,
-
             "atomic_replacement": True,
-
             "expiration": True,
-
             "key_rotation": True,
-
             "enable_disable": True,
-
             "metadata_listing": True,
-
-            "secret_deletion": True
+            "secret_deletion": True,
+            "shared_transactions": True,
+            "nested_transactions": True
         }
+
+
+# ==========================================
+# GLOBAL VAULT STORAGE
+# ==========================================
 
 
 vault_storage = PostgreSQLVaultStorage()
