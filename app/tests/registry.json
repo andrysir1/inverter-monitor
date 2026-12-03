@@ -52,7 +52,7 @@
             "name": "Cloud Accounts Service",
             "module_path": "app.tests.cloud_accounts_service_test",
             "object_name": "cloud_accounts_service_test",
-            "expected_tests": 40,
+            "expected_tests": 41,
             "requires_database": true,
             "enabled": true
         }
