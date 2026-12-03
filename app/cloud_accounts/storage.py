@@ -1,4 +1,6 @@
-from app.database import database
+from datetime import datetime
+
+from app.core.transactions import transactions
 
 from app.cloud_accounts.base import (
     CloudAccountInfo,
@@ -12,134 +14,126 @@ from app.cloud_accounts.base import (
 
 class CloudAccountStorage:
 
+    storage_version = "1.1.0"
+
     # ======================================
     # DATABASE
     # ======================================
 
     def get_pool(self):
 
-        if database.pool is None:
+        try:
+            return transactions.get_pool()
 
+        except Exception as error:
             raise CloudAccountStorageError(
                 "Database not connected"
-            )
-
-        return database.pool
+            ) from error
 
     async def create_tables(self):
 
-        pool = self.get_pool()
+        async with transactions.transaction() as conn:
 
-        async with pool.acquire() as conn:
+            await conn.execute("""
+                CREATE TABLE IF NOT EXISTS
+                cloud_accounts (
 
-            async with conn.transaction():
+                    user_id TEXT NOT NULL,
+                    account_id TEXT NOT NULL,
+                    provider_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    username TEXT,
+                    external_account_id TEXT,
 
-                await conn.execute("""
-                    CREATE TABLE IF NOT EXISTS
-                    cloud_accounts (
+                    enabled BOOLEAN NOT NULL
+                        DEFAULT TRUE,
 
-                        user_id TEXT NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL
+                        DEFAULT NOW(),
 
-                        account_id TEXT NOT NULL,
+                    updated_at TIMESTAMPTZ NOT NULL
+                        DEFAULT NOW(),
 
-                        provider_id TEXT NOT NULL,
+                    PRIMARY KEY (
+                        user_id,
+                        account_id
+                    ),
 
-                        name TEXT NOT NULL,
-
-                        username TEXT,
-
-                        external_account_id TEXT,
-
-                        enabled BOOLEAN NOT NULL
-                            DEFAULT TRUE,
-
-                        created_at TIMESTAMPTZ NOT NULL
-                            DEFAULT NOW(),
-
-                        updated_at TIMESTAMPTZ NOT NULL
-                            DEFAULT NOW(),
-
-                        PRIMARY KEY (
-                            user_id,
-                            account_id
-                        ),
-
-                        FOREIGN KEY (user_id)
-                            REFERENCES users(id)
-                            ON DELETE CASCADE,
-
-                        CHECK (
-                            CHAR_LENGTH(name)
-                            BETWEEN 1 AND 120
-                        )
-                    )
-                """)
-
-                await conn.execute("""
-                    CREATE TABLE IF NOT EXISTS
-                    cloud_account_credential_refs (
-
-                        user_id TEXT NOT NULL,
-
-                        account_id TEXT NOT NULL,
-
-                        credential_id TEXT NOT NULL,
-
-                        credential_type TEXT NOT NULL,
-
-                        version INTEGER NOT NULL
-                            DEFAULT 1,
-
-                        created_at TIMESTAMPTZ NOT NULL
-                            DEFAULT NOW(),
-
-                        updated_at TIMESTAMPTZ NOT NULL
-                            DEFAULT NOW(),
-
-                        expires_at TIMESTAMPTZ,
-
-                        PRIMARY KEY (
-                            user_id,
-                            credential_id
-                        ),
-
-                        UNIQUE (
-                            user_id,
-                            account_id,
-                            credential_type
-                        ),
-
-                        FOREIGN KEY (
-                            user_id,
-                            account_id
-                        )
-                        REFERENCES cloud_accounts (
-                            user_id,
-                            account_id
-                        )
+                    FOREIGN KEY (user_id)
+                        REFERENCES users(id)
                         ON DELETE CASCADE,
 
-                        CHECK (version >= 1)
+                    CHECK (
+                        CHAR_LENGTH(name)
+                        BETWEEN 1 AND 120
                     )
-                """)
+                )
+            """)
 
-                await conn.execute("""
-                    CREATE INDEX IF NOT EXISTS
-                    idx_cloud_accounts_provider
-                    ON cloud_accounts (
-                        user_id,
-                        provider_id
-                    )
-                """)
+            await conn.execute("""
+                CREATE TABLE IF NOT EXISTS
+                cloud_account_credential_refs (
 
-                await conn.execute("""
-                    CREATE INDEX IF NOT EXISTS
-                    idx_cloud_accounts_enabled
-                    ON cloud_accounts (
+                    user_id TEXT NOT NULL,
+                    account_id TEXT NOT NULL,
+                    credential_id TEXT NOT NULL,
+                    credential_type TEXT NOT NULL,
+
+                    version INTEGER NOT NULL
+                        DEFAULT 1,
+
+                    created_at TIMESTAMPTZ NOT NULL
+                        DEFAULT NOW(),
+
+                    updated_at TIMESTAMPTZ NOT NULL
+                        DEFAULT NOW(),
+
+                    expires_at TIMESTAMPTZ,
+
+                    PRIMARY KEY (
                         user_id,
-                        enabled
+                        credential_id
+                    ),
+
+                    UNIQUE (
+                        user_id,
+                        account_id,
+                        credential_type
+                    ),
+
+                    FOREIGN KEY (
+                        user_id,
+                        account_id
                     )
-                """)
+
+                    REFERENCES cloud_accounts (
+                        user_id,
+                        account_id
+                    )
+
+                    ON DELETE CASCADE,
+
+                    CHECK (version >= 1)
+                )
+            """)
+
+            await conn.execute("""
+                CREATE INDEX IF NOT EXISTS
+                idx_cloud_accounts_provider
+                ON cloud_accounts (
+                    user_id,
+                    provider_id
+                )
+            """)
+
+            await conn.execute("""
+                CREATE INDEX IF NOT EXISTS
+                idx_cloud_accounts_enabled
+                ON cloud_accounts (
+                    user_id,
+                    enabled
+                )
+            """)
 
         print(
             "Cloud account storage initialized: OK",
@@ -158,7 +152,6 @@ class CloudAccountStorage:
             or not value.strip()
             or len(value) > 255
         ):
-
             raise CloudAccountValidationError(
                 f"Invalid {name}"
             )
@@ -166,7 +159,6 @@ class CloudAccountStorage:
     def validate_name(self, name):
 
         if not isinstance(name, str):
-
             raise CloudAccountValidationError(
                 "Invalid account name"
             )
@@ -174,7 +166,6 @@ class CloudAccountStorage:
         name = name.strip()
 
         if not name or len(name) > 120:
-
             raise CloudAccountValidationError(
                 "Invalid account name"
             )
@@ -188,7 +179,6 @@ class CloudAccountStorage:
     ):
 
         if value is not None:
-
             self.validate_identifier(
                 value,
                 name
@@ -209,13 +199,11 @@ class CloudAccountStorage:
             account,
             CloudAccountInfo
         ):
-
             raise CloudAccountValidationError(
                 "Invalid account information"
             )
 
         if account.user_id != user_id:
-
             raise CloudAccountOwnershipError(
                 "Account ownership mismatch"
             )
@@ -243,7 +231,6 @@ class CloudAccountStorage:
         )
 
         if type(account.enabled) is not bool:
-
             raise CloudAccountValidationError(
                 "Invalid enabled status"
             )
@@ -252,7 +239,6 @@ class CloudAccountStorage:
             not isinstance(account.metadata, dict)
             or account.metadata
         ):
-
             raise CloudAccountValidationError(
                 "Account metadata storage unavailable"
             )
@@ -278,19 +264,16 @@ class CloudAccountStorage:
             reference,
             CloudAccountCredentialReference
         ):
-
             raise CloudAccountCredentialError(
                 "Invalid credential reference"
             )
 
         if reference.user_id != user_id:
-
             raise CloudAccountOwnershipError(
                 "Credential ownership mismatch"
             )
 
         if reference.account_id != account_id:
-
             raise CloudAccountOwnershipError(
                 "Credential account mismatch"
             )
@@ -309,7 +292,6 @@ class CloudAccountStorage:
             type(reference.version) is not int
             or reference.version < 1
         ):
-
             raise CloudAccountCredentialError(
                 "Invalid credential version"
             )
@@ -318,14 +300,11 @@ class CloudAccountStorage:
 
         if expires_at is not None:
 
-            from datetime import datetime
-
             if (
                 not isinstance(expires_at, datetime)
                 or expires_at.tzinfo is None
                 or expires_at.utcoffset() is None
             ):
-
                 raise CloudAccountCredentialError(
                     "Invalid expiration time"
                 )
@@ -385,9 +364,7 @@ class CloudAccountStorage:
             account
         )
 
-        pool = self.get_pool()
-
-        row = await pool.fetchrow("""
+        row = await transactions.fetchrow("""
             INSERT INTO cloud_accounts (
 
                 user_id,
@@ -397,7 +374,6 @@ class CloudAccountStorage:
                 username,
                 external_account_id,
                 enabled
-
             )
 
             SELECT
@@ -421,7 +397,6 @@ class CloudAccountStorage:
         )
 
         if row is None:
-
             raise CloudAccountOwnershipError(
                 "User unavailable"
             )
@@ -448,9 +423,7 @@ class CloudAccountStorage:
             "account ID"
         )
 
-        pool = self.get_pool()
-
-        row = await pool.fetchrow("""
+        row = await transactions.fetchrow("""
             SELECT a.*
 
             FROM cloud_accounts a
@@ -467,7 +440,6 @@ class CloudAccountStorage:
         )
 
         if row is None:
-
             raise CloudAccountOwnershipError(
                 "Cloud account unavailable"
             )
@@ -492,14 +464,11 @@ class CloudAccountStorage:
         )
 
         if type(enabled_only) is not bool:
-
             raise CloudAccountValidationError(
                 "Invalid enabled filter"
             )
 
-        pool = self.get_pool()
-
-        rows = await pool.fetch("""
+        rows = await transactions.fetch("""
             SELECT a.*
 
             FROM cloud_accounts a
@@ -508,7 +477,6 @@ class CloudAccountStorage:
                 ON u.id = a.user_id
 
             WHERE a.user_id = $1
-
                 AND u.is_active = TRUE
 
                 AND (
@@ -558,9 +526,7 @@ class CloudAccountStorage:
 
         name = self.validate_name(name)
 
-        pool = self.get_pool()
-
-        row = await pool.fetchrow("""
+        row = await transactions.fetchrow("""
             UPDATE cloud_accounts a
 
             SET name = $3,
@@ -584,7 +550,6 @@ class CloudAccountStorage:
         )
 
         if row is None:
-
             raise CloudAccountOwnershipError(
                 "Cloud account unavailable"
             )
@@ -609,14 +574,11 @@ class CloudAccountStorage:
         )
 
         if type(enabled) is not bool:
-
             raise CloudAccountValidationError(
                 "Invalid enabled status"
             )
 
-        pool = self.get_pool()
-
-        row = await pool.fetchrow("""
+        row = await transactions.fetchrow("""
             UPDATE cloud_accounts a
 
             SET enabled = $3,
@@ -640,7 +602,6 @@ class CloudAccountStorage:
         )
 
         if row is None:
-
             raise CloudAccountOwnershipError(
                 "Cloud account unavailable"
             )
@@ -664,92 +625,85 @@ class CloudAccountStorage:
             reference
         )
 
-        pool = self.get_pool()
+        async with transactions.transaction() as conn:
 
-        async with pool.acquire() as conn:
+            account = await conn.fetchrow("""
+                SELECT a.account_id
 
-            async with conn.transaction():
+                FROM cloud_accounts a
 
-                account = await conn.fetchrow("""
-                    SELECT a.account_id
+                JOIN users u
+                    ON u.id = a.user_id
 
-                    FROM cloud_accounts a
+                WHERE a.user_id = $1
+                    AND a.account_id = $2
+                    AND u.is_active = TRUE
 
-                    JOIN users u
-                        ON u.id = a.user_id
+                FOR UPDATE OF a
+            """,
+                user_id,
+                account_id
+            )
 
-                    WHERE a.user_id = $1
-                        AND a.account_id = $2
-                        AND u.is_active = TRUE
-
-                    FOR UPDATE OF a
-                """,
-                    user_id,
-                    account_id
+            if account is None:
+                raise CloudAccountOwnershipError(
+                    "Cloud account unavailable"
                 )
 
-                if account is None:
+            row = await conn.fetchrow("""
+                INSERT INTO
+                cloud_account_credential_refs (
 
-                    raise CloudAccountOwnershipError(
-                        "Cloud account unavailable"
-                    )
-
-                row = await conn.fetchrow("""
-                    INSERT INTO
-                    cloud_account_credential_refs (
-
-                        user_id,
-                        account_id,
-                        credential_id,
-                        credential_type,
-                        version,
-                        expires_at
-
-                    )
-
-                    VALUES (
-                        $1, $2, $3,
-                        $4, $5, $6
-                    )
-
-                    ON CONFLICT (
-                        user_id,
-                        account_id,
-                        credential_type
-                    )
-
-                    DO UPDATE SET
-
-                        credential_id =
-                            EXCLUDED.credential_id,
-
-                        version =
-                            EXCLUDED.version,
-
-                        expires_at =
-                            EXCLUDED.expires_at,
-
-                        updated_at = NOW()
-
-                    WHERE
-                        EXCLUDED.version >
-                        cloud_account_credential_refs.version
-
-                    RETURNING *
-                """,
                     user_id,
                     account_id,
-                    reference.credential_id,
-                    reference.credential_type,
-                    reference.version,
-                    reference.expires_at
+                    credential_id,
+                    credential_type,
+                    version,
+                    expires_at
                 )
 
-                if row is None:
+                VALUES (
+                    $1, $2, $3,
+                    $4, $5, $6
+                )
 
-                    raise CloudAccountCredentialError(
-                        "Credential version must increase"
-                    )
+                ON CONFLICT (
+                    user_id,
+                    account_id,
+                    credential_type
+                )
+
+                DO UPDATE SET
+
+                    credential_id =
+                        EXCLUDED.credential_id,
+
+                    version =
+                        EXCLUDED.version,
+
+                    expires_at =
+                        EXCLUDED.expires_at,
+
+                    updated_at = NOW()
+
+                WHERE
+                    EXCLUDED.version >
+                    cloud_account_credential_refs.version
+
+                RETURNING *
+            """,
+                user_id,
+                account_id,
+                reference.credential_id,
+                reference.credential_type,
+                reference.version,
+                reference.expires_at
+            )
+
+            if row is None:
+                raise CloudAccountCredentialError(
+                    "Credential version must increase"
+                )
 
         return self.decode_reference(row)
 
@@ -775,9 +729,7 @@ class CloudAccountStorage:
             "credential type"
         )
 
-        pool = self.get_pool()
-
-        row = await pool.fetchrow("""
+        row = await transactions.fetchrow("""
             SELECT r.*
 
             FROM cloud_account_credential_refs r
@@ -796,7 +748,6 @@ class CloudAccountStorage:
         )
 
         if row is None:
-
             raise CloudAccountCredentialError(
                 "Credential reference unavailable"
             )
@@ -814,9 +765,7 @@ class CloudAccountStorage:
             account_id
         )
 
-        pool = self.get_pool()
-
-        rows = await pool.fetch("""
+        rows = await transactions.fetch("""
             SELECT r.*
 
             FROM cloud_account_credential_refs r
@@ -859,50 +808,68 @@ class CloudAccountStorage:
             "account ID"
         )
 
-        pool = self.get_pool()
+        if transactions.in_transaction():
 
-        async with pool.acquire() as conn:
+            async with transactions.connection() as conn:
 
-            async with conn.transaction(
-                isolation="repeatable_read",
-                readonly=True
-            ):
-
-                account_row = await conn.fetchrow("""
-                    SELECT a.*
-
-                    FROM cloud_accounts a
-
-                    JOIN users u
-                        ON u.id = a.user_id
-
-                    WHERE a.user_id = $1
-                        AND a.account_id = $2
-                        AND u.is_active = TRUE
-                """,
+                return await self._read_configuration(
+                    conn,
                     user_id,
                     account_id
                 )
 
-                if account_row is None:
+        async with transactions.transaction(
+            isolation="repeatable_read",
+            readonly=True
+        ) as conn:
 
-                    raise CloudAccountOwnershipError(
-                        "Cloud account unavailable"
-                    )
+            return await self._read_configuration(
+                conn,
+                user_id,
+                account_id
+            )
 
-                reference_rows = await conn.fetch("""
-                    SELECT *
+    async def _read_configuration(
+        self,
+        conn,
+        user_id,
+        account_id
+    ):
 
-                    FROM cloud_account_credential_refs
+        account_row = await conn.fetchrow("""
+            SELECT a.*
 
-                    WHERE user_id = $1
-                        AND account_id = $2
+            FROM cloud_accounts a
 
-                    ORDER BY credential_type
-                """,
-                    user_id,
-                    account_id
-                )
+            JOIN users u
+                ON u.id = a.user_id
+
+            WHERE a.user_id = $1
+                AND a.account_id = $2
+                AND u.is_active = TRUE
+        """,
+            user_id,
+            account_id
+        )
+
+        if account_row is None:
+            raise CloudAccountOwnershipError(
+                "Cloud account unavailable"
+            )
+
+        reference_rows = await conn.fetch("""
+            SELECT *
+
+            FROM cloud_account_credential_refs
+
+            WHERE user_id = $1
+                AND account_id = $2
+
+            ORDER BY credential_type
+        """,
+            user_id,
+            account_id
+        )
 
         return {
             "account": self.decode_account(
@@ -929,9 +896,7 @@ class CloudAccountStorage:
             "user ID"
         )
 
-        pool = self.get_pool()
-
-        row = await pool.fetchrow("""
+        row = await transactions.fetchrow("""
             SELECT
 
                 COUNT(*) AS total,
@@ -970,6 +935,29 @@ class CloudAccountStorage:
 
             "cloud_providers":
                 row["providers"]
+        }
+
+    # ======================================
+    # STORAGE DIAGNOSTICS
+    # ======================================
+
+    def get_capabilities(self):
+
+        return {
+            "shared_transactions": True,
+            "nested_transactions": True,
+            "multiple_accounts": True,
+            "credential_references": True,
+            "credential_version_control": True,
+            "user_isolation": True
+        }
+
+    def get_storage_info(self):
+
+        return {
+            "storage_id": "postgresql",
+            "storage_version": self.storage_version,
+            "capabilities": self.get_capabilities()
         }
 
 
