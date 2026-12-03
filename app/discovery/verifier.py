@@ -11,9 +11,7 @@ from app.discovery.base import (
 )
 
 from app.profile_loader import profile_loader
-
 from app.protocols.loader import protocol_loader
-
 from app.protocols.base import ProtocolCommand
 
 
@@ -48,25 +46,19 @@ class VerificationTimeoutError(
 class DiscoveryVerifier:
 
     verifier_id = "discovery_verifier"
-
-    verifier_version = "1.0.0"
+    verifier_version = "1.1.0"
 
     MIN_SAMPLES = 3
-
     MAX_SAMPLES = 10
 
     DEFAULT_INTERVAL = 10
-
     MIN_INTERVAL = 5
-
     MAX_INTERVAL = 60
 
     DEFAULT_TIMEOUT = 120
-
     MAX_TIMEOUT = 600
 
     MAX_COMMANDS = 16
-
     MAX_RESPONSE_BYTES = 65536
 
     # ======================================
@@ -105,8 +97,7 @@ class DiscoveryVerifier:
         if (
             type(samples) is not int
             or not self.MIN_SAMPLES
-                <= samples
-                <= self.MAX_SAMPLES
+            <= samples <= self.MAX_SAMPLES
         ):
 
             raise VerificationConfigurationError(
@@ -117,8 +108,7 @@ class DiscoveryVerifier:
             type(interval) not in (int, float)
             or not math.isfinite(interval)
             or not self.MIN_INTERVAL
-                <= interval
-                <= self.MAX_INTERVAL
+            <= interval <= self.MAX_INTERVAL
         ):
 
             raise VerificationConfigurationError(
@@ -135,9 +125,7 @@ class DiscoveryVerifier:
                 "Invalid verification timeout"
             )
 
-        if timeout <= (
-            samples - 1
-        ) * interval:
+        if timeout <= (samples - 1) * interval:
 
             raise VerificationConfigurationError(
                 "Verification timeout too short"
@@ -147,10 +135,7 @@ class DiscoveryVerifier:
     # LOAD PROFILE
     # ======================================
 
-    def get_profile(
-        self,
-        candidate
-    ):
+    def get_profile(self, candidate):
 
         profile = self.profiles.get_profile(
             candidate.profile_id
@@ -182,8 +167,8 @@ class DiscoveryVerifier:
 
         if (
             candidate.profile_version is not None
-            and profile.get("version")
-                != candidate.profile_version
+            and profile.get("profile_version")
+            != candidate.profile_version
         ):
 
             raise VerificationConfigurationError(
@@ -196,10 +181,7 @@ class DiscoveryVerifier:
     # LOAD PROTOCOL
     # ======================================
 
-    def get_protocol(
-        self,
-        candidate
-    ):
+    def get_protocol(self, candidate):
 
         protocol = self.protocols.get_protocol(
             candidate.protocol_id
@@ -223,7 +205,9 @@ class DiscoveryVerifier:
     def validate_command(
         self,
         protocol,
-        command
+        command,
+        connection=None,
+        profile=None
     ):
 
         if not isinstance(
@@ -259,8 +243,19 @@ class DiscoveryVerifier:
                 "Invalid command payload"
             )
 
+        if (
+            not isinstance(connection, dict)
+            or not isinstance(profile, dict)
+        ):
+
+            raise VerificationConfigurationError(
+                "Missing command verification context"
+            )
+
         validation = protocol.validate_command(
-            command
+            command,
+            connection,
+            profile
         )
 
         if validation is False:
@@ -312,7 +307,9 @@ class DiscoveryVerifier:
 
             self.validate_command(
                 protocol,
-                command
+                command,
+                connection,
+                profile
             )
 
         return tuple(commands)
@@ -321,10 +318,7 @@ class DiscoveryVerifier:
     # RESPONSE VALIDATION
     # ======================================
 
-    def validate_response(
-        self,
-        response
-    ):
+    def validate_response(self, response):
 
         if not isinstance(response, bytes):
 
@@ -350,10 +344,7 @@ class DiscoveryVerifier:
     # DECODED VALUES VALIDATION
     # ======================================
 
-    def validate_values(
-        self,
-        values
-    ):
+    def validate_values(self, values):
 
         if (
             not isinstance(values, dict)
@@ -374,11 +365,9 @@ class DiscoveryVerifier:
             )
 
             if value is None:
-
                 continue
 
             if type(value) is bool:
-
                 continue
 
             if type(value) in (int, float):
@@ -390,7 +379,6 @@ class DiscoveryVerifier:
                     )
 
                 numeric_values += 1
-
                 continue
 
             if isinstance(value, str):
@@ -426,12 +414,7 @@ class DiscoveryVerifier:
     ):
 
         errors = []
-
         warnings = []
-
-        # Optional profile-defined limits.
-        # No universal voltage or power limits
-        # are imposed on all device types.
 
         limits = profile.get(
             "verification_limits",
@@ -445,6 +428,11 @@ class DiscoveryVerifier:
             )
 
         for field_name, rules in limits.items():
+
+            DiscoveryValidation.validate_identifier(
+                field_name,
+                "verification field"
+            )
 
             if not isinstance(rules, dict):
 
@@ -466,7 +454,6 @@ class DiscoveryVerifier:
             value = values.get(field_name)
 
             minimum = rules.get("minimum")
-
             maximum = rules.get("maximum")
 
             for bound in (minimum, maximum):
@@ -503,7 +490,10 @@ class DiscoveryVerifier:
 
                 continue
 
-            if type(value) not in (int, float):
+            if (
+                type(value) not in (int, float)
+                or not math.isfinite(value)
+            ):
 
                 errors.append(
                     "invalid_measurement_type:"
@@ -552,37 +542,44 @@ class DiscoveryVerifier:
         self,
         protocol,
         commands,
+        connection,
         profile,
-        exchange
+        exchange,
+        progress
     ):
 
         combined_values = {}
-
         warnings = []
-
         checked_commands = 0
 
         for command in commands:
 
+            progress["stage"] = "command_validation"
+
             self.validate_command(
                 protocol,
-                command
+                command,
+                connection,
+                profile
             )
+
+            progress["stage"] = "device_exchange"
 
             response = await exchange(
                 command.payload
             )
 
-            self.validate_response(
-                response
-            )
+            progress["stage"] = "response_validation"
 
-            verification = (
-                protocol.verify_response(
-                    command,
-                    response,
-                    profile
-                )
+            self.validate_response(response)
+
+            progress["stage"] = "protocol_verification"
+
+            verification = protocol.verify_response(
+                response,
+                command,
+                connection,
+                profile
             )
 
             if (
@@ -603,9 +600,12 @@ class DiscoveryVerifier:
                     "Protocol verification failed"
                 )
 
+            progress["stage"] = "response_decoding"
+
             decoded = protocol.decode_response(
-                command,
                 response,
+                command,
+                connection,
                 profile
             )
 
@@ -618,13 +618,13 @@ class DiscoveryVerifier:
                     "Decoded protocol mismatch"
                 )
 
+            progress["stage"] = "measurement_validation"
+
             self.validate_values(
                 decoded.values
             )
 
-            for name, value in (
-                decoded.values.items()
-            ):
+            for name, value in decoded.values.items():
 
                 if name in combined_values:
 
@@ -654,14 +654,18 @@ class DiscoveryVerifier:
             combined_values
         )
 
-        range_result = (
-            self.validate_profile_ranges(
-                combined_values,
-                profile
-            )
+        progress["stage"] = "profile_range_validation"
+
+        range_result = self.validate_profile_ranges(
+            combined_values,
+            profile
         )
 
         if range_result["errors"]:
+
+            progress["measurement_errors"] = list(
+                range_result["errors"]
+            )
 
             raise DiscoveryVerificationError(
                 "Profile measurement validation failed"
@@ -689,6 +693,7 @@ class DiscoveryVerifier:
         self,
         protocol,
         commands,
+        connection,
         profile,
         exchange,
         samples,
@@ -700,11 +705,15 @@ class DiscoveryVerifier:
 
         for index in range(samples):
 
+            progress["current_sample"] = index + 1
+
             sample = await self.read_sample(
                 protocol,
                 commands,
+                connection,
                 profile,
-                exchange
+                exchange,
+                progress
             )
 
             progress["samples_checked"] += 1
@@ -734,6 +743,8 @@ class DiscoveryVerifier:
 
             if index + 1 < samples:
 
+                progress["stage"] = "sample_interval"
+
                 await asyncio.sleep(interval)
 
         if progress["data_changes"] == 0:
@@ -762,17 +773,27 @@ class DiscoveryVerifier:
             external_device_id=(
                 device.external_device_id
             ),
+
             user_id=request.user_id,
+
             request_id=request.request_id,
+
             profile_id=candidate.profile_id,
+
             protocol_id=candidate.protocol_id,
+
             compatible=compatible,
+
             verified=verified,
+
             read_only=True,
+
             samples_checked=(
                 progress["samples_checked"]
             ),
+
             confidence=None,
+
             checks={
                 "profile_loaded":
                     progress["profile_loaded"],
@@ -795,21 +816,30 @@ class DiscoveryVerifier:
                 "data_changes":
                     progress["data_changes"],
 
-                "profile_limits_checked":
-                    progress["profile_limits_checked"],
+                "profile_limits_checked": (
+                    progress["samples_checked"] > 0
+                    and progress["profile_limits_checked"]
+                ),
 
-                "control_verified":
-                    False,
+                "stage":
+                    progress["stage"],
 
-                "control_allowed":
-                    False
+                "current_sample":
+                    progress["current_sample"],
+
+                "control_verified": False,
+
+                "control_allowed": False
             },
+
             errors=tuple(
                 dict.fromkeys(errors)
             ),
+
             warnings=tuple(
                 dict.fromkeys(warnings)
             ),
+
             verified_at=datetime.now(
                 timezone.utc
             )
@@ -823,6 +853,39 @@ class DiscoveryVerifier:
         )
 
         return result
+
+    # ======================================
+    # BUILD SAFE FAILURE RESULT
+    # ======================================
+
+    def build_failure(
+        self,
+        request,
+        device,
+        candidate,
+        progress,
+        error_code
+    ):
+
+        errors = [
+            error_code,
+            "failed_stage:" + progress["stage"]
+        ]
+
+        errors.extend(
+            progress["measurement_errors"]
+        )
+
+        return self.build_result(
+            request,
+            device,
+            candidate,
+            compatible=False,
+            verified=False,
+            progress=progress,
+            errors=errors,
+            warnings=progress["warnings"]
+        )
 
     # ======================================
     # MAIN VERIFICATION METHOD
@@ -862,11 +925,19 @@ class DiscoveryVerifier:
                 "Device exchange function required"
             )
 
+        if not isinstance(connection, dict):
+
+            raise VerificationConfigurationError(
+                "Invalid connection configuration"
+            )
+
         self.validate_parameters(
             samples,
             interval,
             timeout
         )
+
+        connection = deepcopy(connection)
 
         progress = {
             "profile_loaded": False,
@@ -877,10 +948,15 @@ class DiscoveryVerifier:
             "commands_checked": 0,
             "data_changes": 0,
             "profile_limits_checked": True,
-            "warnings": []
+            "warnings": [],
+            "measurement_errors": [],
+            "stage": "initialization",
+            "current_sample": 0
         }
 
         try:
+
+            progress["stage"] = "profile_loading"
 
             profile = self.get_profile(
                 candidate
@@ -888,11 +964,15 @@ class DiscoveryVerifier:
 
             progress["profile_loaded"] = True
 
+            progress["stage"] = "protocol_loading"
+
             protocol = self.get_protocol(
                 candidate
             )
 
             progress["protocol_loaded"] = True
+
+            progress["stage"] = "command_building"
 
             commands = self.build_commands(
                 protocol,
@@ -906,6 +986,7 @@ class DiscoveryVerifier:
                 self.collect_samples(
                     protocol,
                     commands,
+                    connection,
                     profile,
                     exchange,
                     samples,
@@ -941,6 +1022,8 @@ class DiscoveryVerifier:
                 )
             )
 
+            progress["stage"] = "completed"
+
             return self.build_result(
                 request,
                 device,
@@ -957,65 +1040,65 @@ class DiscoveryVerifier:
 
         except asyncio.TimeoutError:
 
-            return self.build_result(
+            return self.build_failure(
                 request,
                 device,
                 candidate,
-                compatible=False,
-                verified=False,
-                progress=progress,
-                errors=(
-                    "verification_timeout",
-                ),
-                warnings=progress["warnings"]
+                progress,
+                "verification_timeout"
             )
 
         except VerificationSecurityError:
 
-            return self.build_result(
+            return self.build_failure(
                 request,
                 device,
                 candidate,
-                compatible=False,
-                verified=False,
-                progress=progress,
-                errors=(
-                    "verification_security_check_failed",
-                ),
-                warnings=progress["warnings"]
+                progress,
+                "verification_security_check_failed"
             )
 
         except VerificationConfigurationError:
 
-            return self.build_result(
+            return self.build_failure(
                 request,
                 device,
                 candidate,
-                compatible=False,
-                verified=False,
-                progress=progress,
-                errors=(
-                    "verification_configuration_error",
-                ),
-                warnings=progress["warnings"]
+                progress,
+                "verification_configuration_error"
+            )
+
+        except TypeError:
+
+            return self.build_failure(
+                request,
+                device,
+                candidate,
+                progress,
+                "verification_type_error"
+            )
+
+        except DiscoveryVerificationError:
+
+            return self.build_failure(
+                request,
+                device,
+                candidate,
+                progress,
+                "device_validation_failed"
             )
 
         except Exception:
 
-            # Do not expose provider responses,
-            # signed URLs or credentials.
+            # Never expose credentials,
+            # signed URLs or raw cloud responses.
 
-            return self.build_result(
+            return self.build_failure(
                 request,
                 device,
                 candidate,
-                compatible=False,
-                verified=False,
-                progress=progress,
-                errors=(
-                    "device_verification_failed",
-                ),
-                warnings=progress["warnings"]
+                progress,
+                "device_verification_failed"
             )
 
     # ======================================
