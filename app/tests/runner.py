@@ -15,17 +15,11 @@ from dataclasses import dataclass
 class TestModule:
 
     test_id: str
-
     name: str
-
     module_path: str
-
     object_name: str
-
     expected_tests: int
-
     requires_database: bool = False
-
     enabled: bool = True
 
 
@@ -39,9 +33,7 @@ TEST_MODULES = (
     TestModule(
         test_id="vault_encryption",
         name="Vault Encryption",
-        module_path=(
-            "app.tests.vault_encryption_test"
-        ),
+        module_path="app.tests.vault_encryption_test",
         object_name="vault_encryption_test",
         expected_tests=60,
         requires_database=False
@@ -50,9 +42,7 @@ TEST_MODULES = (
     TestModule(
         test_id="vault_storage",
         name="Vault Storage",
-        module_path=(
-            "app.tests.vault_storage_test"
-        ),
+        module_path="app.tests.vault_storage_test",
         object_name="vault_storage_test",
         expected_tests=50,
         requires_database=True
@@ -61,9 +51,7 @@ TEST_MODULES = (
     TestModule(
         test_id="vault_service",
         name="Vault Service",
-        module_path=(
-            "app.tests.vault_service_test"
-        ),
+        module_path="app.tests.vault_service_test",
         object_name="vault_service_test",
         expected_tests=40,
         requires_database=True
@@ -72,10 +60,17 @@ TEST_MODULES = (
     TestModule(
         test_id="cloud_accounts",
         name="Cloud Accounts",
-        module_path=(
-            "app.tests.cloud_accounts_test"
-        ),
+        module_path="app.tests.cloud_accounts_test",
         object_name="cloud_accounts_test",
+        expected_tests=40,
+        requires_database=True
+    ),
+
+    TestModule(
+        test_id="transactions",
+        name="Universal Transactions",
+        module_path="app.tests.transactions_test",
+        object_name="transactions_test",
         expected_tests=40,
         requires_database=True
     )
@@ -89,16 +84,13 @@ TEST_MODULES = (
 
 class TestRunner:
 
-    runner_version = "1.0.0"
+    runner_version = "1.1.0"
 
     def __init__(self, modules=TEST_MODULES):
 
         self._modules = {}
-
         self._lock = asyncio.Lock()
-
         self._running = False
-
         self._last_result = None
 
         for module in modules:
@@ -153,18 +145,11 @@ class TestRunner:
     def list_modules(self):
 
         return [
-
             {
                 "test_id": module.test_id,
-
                 "name": module.name,
-
-                "expected_tests":
-                    module.expected_tests,
-
-                "requires_database":
-                    module.requires_database,
-
+                "expected_tests": module.expected_tests,
+                "requires_database": module.requires_database,
                 "enabled": module.enabled
             }
 
@@ -213,11 +198,8 @@ class TestRunner:
             )
 
         passed = result.get("passed")
-
         failed = result.get("failed")
-
         total = result.get("total")
-
         successful = result.get("successful")
 
         for value in (passed, failed, total):
@@ -270,25 +252,15 @@ class TestRunner:
         started = time.monotonic()
 
         result = {
-
             "test_id": module.test_id,
-
             "name": module.name,
-
             "expected": module.expected_tests,
-
             "passed": 0,
-
             "failed": 0,
-
             "total": 0,
-
             "successful": False,
-
             "status": "error",
-
             "duration_seconds": 0,
-
             "error": None
         }
 
@@ -302,7 +274,6 @@ class TestRunner:
             if not module.enabled:
 
                 result["status"] = "skipped"
-
                 result["error"] = "Module disabled"
 
             elif (
@@ -311,10 +282,7 @@ class TestRunner:
             ):
 
                 result["status"] = "skipped"
-
-                result["error"] = (
-                    "Database unavailable"
-                )
+                result["error"] = "Database unavailable"
 
             else:
 
@@ -331,33 +299,25 @@ class TestRunner:
                 )
 
                 result["passed"] = checked["passed"]
-
                 result["failed"] = checked["failed"]
-
                 result["total"] = checked["total"]
 
                 count_matches = (
-
                     checked["total"]
                     == module.expected_tests
                 )
 
                 successful = (
-
                     checked["successful"]
-
                     and checked["failed"] == 0
-
                     and checked["passed"]
-                    == module.expected_tests
-
+                        == module.expected_tests
                     and count_matches
                 )
 
                 result["successful"] = successful
 
                 result["status"] = (
-
                     "passed"
                     if successful
                     else "failed"
@@ -372,7 +332,6 @@ class TestRunner:
         except Exception as error:
 
             result["status"] = "error"
-
             result["error"] = type(error).__name__
 
         finally:
@@ -412,11 +371,8 @@ class TestRunner:
         if test_ids is None:
 
             return [
-
                 module
-
                 for module in self._modules.values()
-
                 if module.enabled
             ]
 
@@ -430,7 +386,6 @@ class TestRunner:
             )
 
         selected = []
-
         seen = set()
 
         for test_id in test_ids:
@@ -474,9 +429,7 @@ class TestRunner:
             results = []
 
             expected = sum(
-
                 module.expected_tests
-
                 for module in selected
             )
 
@@ -512,11 +465,8 @@ class TestRunner:
                     results.append(result)
 
                 summary = self.build_summary(
-
                     results,
-
                     expected,
-
                     time.monotonic() - started
                 )
 
@@ -567,78 +517,52 @@ class TestRunner:
         )
 
         passed_modules = sum(
-
             item["status"] == "passed"
-
             for item in results
         )
 
         failed_modules = sum(
-
             item["status"] == "failed"
-
             for item in results
         )
 
         skipped_modules = sum(
-
             item["status"] == "skipped"
-
             for item in results
         )
 
         error_modules = sum(
-
             item["status"] == "error"
-
             for item in results
         )
 
         successful = (
-
             len(results) > 0
-
             and passed_modules == len(results)
-
             and failed == 0
-
             and passed == expected
-
             and total == expected
         )
 
         return {
-
             "successful": successful,
-
             "modules": len(results),
-
             "passed_modules": passed_modules,
-
             "failed_modules": failed_modules,
-
             "skipped_modules": skipped_modules,
-
             "error_modules": error_modules,
-
             "expected": expected,
-
             "passed": passed,
-
             "failed": failed,
-
             "total": total,
-
             "not_reported": max(
                 0,
                 expected - total
             ),
-
             "duration_seconds": round(
                 duration,
                 3
             ),
-
             "results": results
         }
 
@@ -741,31 +665,20 @@ class TestRunner:
     def get_status(self):
 
         return {
-
             "runner_version": self.runner_version,
-
             "running": self._running,
-
             "registered_modules": len(
                 self._modules
             ),
-
             "enabled_modules": sum(
-
                 module.enabled
-
                 for module in self._modules.values()
             ),
-
             "expected_tests": sum(
-
                 module.expected_tests
-
                 for module in self._modules.values()
-
                 if module.enabled
             ),
-
             "last_result": self._last_result
         }
 
