@@ -61,7 +61,7 @@
       "name": "Device Discovery",
       "module_path": "app.tests.discovery_test",
       "object_name": "discovery_test",
-      "expected_tests": 70,
+      "expected_tests": 100,
       "requires_database": false,
       "enabled": true
     }
