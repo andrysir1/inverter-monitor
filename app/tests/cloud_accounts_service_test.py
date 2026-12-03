@@ -42,7 +42,7 @@ class CloudAccountsServiceTest:
     test_id = "cloud_accounts_service"
     test_version = "1.0.0"
 
-    EXPECTED_TESTS = 40
+    EXPECTED_TESTS = 41
 
     def __init__(self):
 
