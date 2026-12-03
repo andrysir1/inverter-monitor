@@ -602,7 +602,7 @@ class DiscoveryTest:
             self.expect_error(
                 "20 Duplicate JSON keys rejected",
                 loader.load,
-                DiscoveryLoaderError
+                DiscoveryConfigurationError
             )
 
     # ======================================
@@ -1045,7 +1045,7 @@ class DiscoveryTest:
                         request
                     )
                 ),
-                DiscoveryOwnershipError
+                DiscoveryCapabilityError
             )
 
             account.enabled = True
