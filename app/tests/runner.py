@@ -1,8 +1,11 @@
 import asyncio
 import inspect
 import importlib
+import json
 import time
+import re
 
+from pathlib import Path
 from dataclasses import dataclass
 
 
@@ -24,57 +27,199 @@ class TestModule:
 
 
 # ==========================================
-# TEST MODULE REGISTRY
+# REGISTRY LOADER
 # ==========================================
 
 
-TEST_MODULES = (
+class TestRegistryLoader:
 
-    TestModule(
-        test_id="vault_encryption",
-        name="Vault Encryption",
-        module_path="app.tests.vault_encryption_test",
-        object_name="vault_encryption_test",
-        expected_tests=60,
-        requires_database=False
-    ),
+    schema_version = 1
 
-    TestModule(
-        test_id="vault_storage",
-        name="Vault Storage",
-        module_path="app.tests.vault_storage_test",
-        object_name="vault_storage_test",
-        expected_tests=50,
-        requires_database=True
-    ),
+    def __init__(self, path=None):
 
-    TestModule(
-        test_id="vault_service",
-        name="Vault Service",
-        module_path="app.tests.vault_service_test",
-        object_name="vault_service_test",
-        expected_tests=40,
-        requires_database=True
-    ),
+        self.path = (
+            Path(path)
+            if path is not None
+            else Path(__file__).with_name(
+                "registry.json"
+            )
+        )
 
-    TestModule(
-        test_id="cloud_accounts",
-        name="Cloud Accounts",
-        module_path="app.tests.cloud_accounts_test",
-        object_name="cloud_accounts_test",
-        expected_tests=40,
-        requires_database=True
-    ),
+        self.registry_version = None
 
-    TestModule(
-        test_id="transactions",
-        name="Universal Transactions",
-        module_path="app.tests.transactions_test",
-        object_name="transactions_test",
-        expected_tests=40,
-        requires_database=True
-    )
-)
+    @staticmethod
+    def unique_keys(pairs):
+
+        result = {}
+
+        for key, value in pairs:
+
+            if key in result:
+
+                raise ValueError(
+                    "Duplicate registry key"
+                )
+
+            result[key] = value
+
+        return result
+
+    def validate_module(self, module):
+
+        if not isinstance(module, TestModule):
+
+            raise ValueError(
+                "Invalid test module"
+            )
+
+        if (
+            not isinstance(module.test_id, str)
+            or not re.fullmatch(
+                r"[a-z][a-z0-9_]{0,63}",
+                module.test_id
+            )
+        ):
+
+            raise ValueError(
+                "Invalid test ID"
+            )
+
+        if (
+            not isinstance(module.name, str)
+            or not module.name.strip()
+        ):
+
+            raise ValueError(
+                "Invalid test name"
+            )
+
+        if (
+            not isinstance(module.module_path, str)
+            or not re.fullmatch(
+                r"app\.tests\.[a-zA-Z_][a-zA-Z0-9_]*",
+                module.module_path
+            )
+        ):
+
+            raise ValueError(
+                "Invalid test module path"
+            )
+
+        if (
+            not isinstance(module.object_name, str)
+            or not re.fullmatch(
+                r"[a-zA-Z_][a-zA-Z0-9_]*",
+                module.object_name
+            )
+        ):
+
+            raise ValueError(
+                "Invalid test object name"
+            )
+
+        if (
+            type(module.expected_tests) is not int
+            or module.expected_tests < 1
+        ):
+
+            raise ValueError(
+                "Invalid expected test count"
+            )
+
+        if type(module.requires_database) is not bool:
+
+            raise ValueError(
+                "Invalid database requirement"
+            )
+
+        if type(module.enabled) is not bool:
+
+            raise ValueError(
+                "Invalid enabled status"
+            )
+
+        return module
+
+    def load(self):
+
+        with self.path.open(
+            "r",
+            encoding="utf-8"
+        ) as file:
+
+            data = json.load(
+                file,
+                object_pairs_hook=self.unique_keys
+            )
+
+        if not isinstance(data, dict):
+
+            raise ValueError(
+                "Invalid test registry"
+            )
+
+        if (
+            type(data.get("schema_version")) is not int
+            or data["schema_version"]
+                != self.schema_version
+        ):
+
+            raise ValueError(
+                "Unsupported registry schema"
+            )
+
+        version = data.get(
+            "registry_version"
+        )
+
+        if (
+            not isinstance(version, str)
+            or not version.strip()
+        ):
+
+            raise ValueError(
+                "Invalid registry version"
+            )
+
+        records = data.get("modules")
+
+        if (
+            not isinstance(records, list)
+            or not records
+        ):
+
+            raise ValueError(
+                "Test registry is empty"
+            )
+
+        modules = []
+        seen = set()
+
+        for record in records:
+
+            if not isinstance(record, dict):
+
+                raise ValueError(
+                    "Invalid registry entry"
+                )
+
+            module = self.validate_module(
+                TestModule(**record)
+            )
+
+            if module.test_id in seen:
+
+                raise ValueError(
+                    "Duplicate test ID"
+                )
+
+            seen.add(module.test_id)
+
+            modules.append(module)
+
+        self.registry_version = version
+
+        return tuple(modules)
 
 
 # ==========================================
@@ -84,14 +229,39 @@ TEST_MODULES = (
 
 class TestRunner:
 
-    runner_version = "1.1.0"
+    runner_version = "1.2.0"
 
-    def __init__(self, modules=TEST_MODULES):
+    def __init__(
+        self,
+        modules=None,
+        registry_path=None
+    ):
 
         self._modules = {}
+
         self._lock = asyncio.Lock()
+
         self._running = False
+
         self._last_result = None
+
+        self._registry_loader = (
+            TestRegistryLoader(
+                path=registry_path
+            )
+        )
+
+        self.registry_version = None
+
+        if modules is None:
+
+            modules = (
+                self._registry_loader.load()
+            )
+
+            self.registry_version = (
+                self._registry_loader.registry_version
+            )
 
         for module in modules:
 
@@ -109,31 +279,14 @@ class TestRunner:
                 "Cannot register during testing"
             )
 
-        if not isinstance(module, TestModule):
-
-            raise ValueError(
-                "Invalid test module"
-            )
-
-        if not module.test_id:
-
-            raise ValueError(
-                "Missing test ID"
-            )
+        self._registry_loader.validate_module(
+            module
+        )
 
         if module.test_id in self._modules:
 
             raise ValueError(
                 "Duplicate test ID"
-            )
-
-        if (
-            type(module.expected_tests) is not int
-            or module.expected_tests < 1
-        ):
-
-            raise ValueError(
-                "Invalid expected test count"
             )
 
         self._modules[module.test_id] = module
@@ -149,7 +302,8 @@ class TestRunner:
                 "test_id": module.test_id,
                 "name": module.name,
                 "expected_tests": module.expected_tests,
-                "requires_database": module.requires_database,
+                "requires_database":
+                    module.requires_database,
                 "enabled": module.enabled
             }
 
@@ -234,7 +388,7 @@ class TestRunner:
         return result
 
     # ======================================
-    # CHECK DATABASE CONNECTION
+    # DATABASE AVAILABILITY
     # ======================================
 
     def database_available(self):
@@ -244,7 +398,7 @@ class TestRunner:
         return database.pool is not None
 
     # ======================================
-    # EXECUTE SINGLE TEST MODULE
+    # EXECUTE TEST MODULE
     # ======================================
 
     async def _execute_module(self, module):
@@ -332,6 +486,7 @@ class TestRunner:
         except Exception as error:
 
             result["status"] = "error"
+
             result["error"] = type(error).__name__
 
         finally:
@@ -411,7 +566,7 @@ class TestRunner:
         return selected
 
     # ======================================
-    # EXECUTE SELECTED TEST MODULES
+    # EXECUTE SELECTED TESTS
     # ======================================
 
     async def run_all(self, test_ids=None):
@@ -440,6 +595,16 @@ class TestRunner:
 
             print(
                 "CENTRAL TEST RUNNER STARTED",
+                flush=True
+            )
+
+            print(
+                f"Runner version={self.runner_version}",
+                flush=True
+            )
+
+            print(
+                f"Registry version={self.registry_version}",
                 flush=True
             )
 
@@ -491,7 +656,7 @@ class TestRunner:
         )
 
     # ======================================
-    # BUILD TEST SUMMARY
+    # BUILD SUMMARY
     # ======================================
 
     def build_summary(
@@ -567,7 +732,7 @@ class TestRunner:
         }
 
     # ======================================
-    # PRINT FINAL SUMMARY
+    # PRINT SUMMARY
     # ======================================
 
     def print_summary(self, summary):
@@ -582,60 +747,25 @@ class TestRunner:
             flush=True
         )
 
-        print(
-            f"Modules: {summary['modules']}",
-            flush=True
+        fields = (
+            ("Modules", "modules"),
+            ("Passed modules", "passed_modules"),
+            ("Failed modules", "failed_modules"),
+            ("Skipped modules", "skipped_modules"),
+            ("Module errors", "error_modules"),
+            ("Expected tests", "expected"),
+            ("Reported results", "total"),
+            ("Passed tests", "passed"),
+            ("Failed tests", "failed"),
+            ("Unreported tests", "not_reported")
         )
 
-        print(
-            f"Passed modules: "
-            f"{summary['passed_modules']}",
-            flush=True
-        )
+        for label, key in fields:
 
-        print(
-            f"Failed modules: "
-            f"{summary['failed_modules']}",
-            flush=True
-        )
-
-        print(
-            f"Skipped modules: "
-            f"{summary['skipped_modules']}",
-            flush=True
-        )
-
-        print(
-            f"Module errors: "
-            f"{summary['error_modules']}",
-            flush=True
-        )
-
-        print(
-            f"Expected tests: {summary['expected']}",
-            flush=True
-        )
-
-        print(
-            f"Reported results: {summary['total']}",
-            flush=True
-        )
-
-        print(
-            f"Passed tests: {summary['passed']}",
-            flush=True
-        )
-
-        print(
-            f"Failed tests: {summary['failed']}",
-            flush=True
-        )
-
-        print(
-            f"Unreported tests: "
-            f"{summary['not_reported']}",
-            flush=True
-        )
+            print(
+                f"{label}: {summary[key]}",
+                flush=True
+            )
 
         print(
             f"Duration: "
@@ -666,6 +796,7 @@ class TestRunner:
 
         return {
             "runner_version": self.runner_version,
+            "registry_version": self.registry_version,
             "running": self._running,
             "registered_modules": len(
                 self._modules
