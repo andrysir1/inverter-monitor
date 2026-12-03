@@ -17,7 +17,8 @@ from app.discovery.base import (
     DiscoveryValidationError,
     DiscoveryOwnershipError,
     DiscoveryResponseError,
-    DiscoveryVerificationError
+    DiscoveryVerificationError,
+    DiscoveryCapabilityError
 )
 
 from app.discovery.registry import (
