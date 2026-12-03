@@ -1,60 +1,69 @@
 {
-    "schema_version": 1,
-    "registry_version": "1.0.0",
-    "modules": [
-        {
-            "test_id": "vault_encryption",
-            "name": "Vault Encryption",
-            "module_path": "app.tests.vault_encryption_test",
-            "object_name": "vault_encryption_test",
-            "expected_tests": 60,
-            "requires_database": false,
-            "enabled": true
-        },
-        {
-            "test_id": "vault_storage",
-            "name": "Vault Storage",
-            "module_path": "app.tests.vault_storage_test",
-            "object_name": "vault_storage_test",
-            "expected_tests": 50,
-            "requires_database": true,
-            "enabled": true
-        },
-        {
-            "test_id": "vault_service",
-            "name": "Vault Service",
-            "module_path": "app.tests.vault_service_test",
-            "object_name": "vault_service_test",
-            "expected_tests": 40,
-            "requires_database": true,
-            "enabled": true
-        },
-        {
-            "test_id": "cloud_accounts",
-            "name": "Cloud Accounts",
-            "module_path": "app.tests.cloud_accounts_test",
-            "object_name": "cloud_accounts_test",
-            "expected_tests": 40,
-            "requires_database": true,
-            "enabled": true
-        },
-        {
-            "test_id": "transactions",
-            "name": "Universal Transactions",
-            "module_path": "app.tests.transactions_test",
-            "object_name": "transactions_test",
-            "expected_tests": 40,
-            "requires_database": true,
-            "enabled": true
-        },
-        {
-            "test_id": "cloud_accounts_service",
-            "name": "Cloud Accounts Service",
-            "module_path": "app.tests.cloud_accounts_service_test",
-            "object_name": "cloud_accounts_service_test",
-            "expected_tests": 41,
-            "requires_database": true,
-            "enabled": true
-        }
-    ]
+  "schema_version": 1,
+  "registry_version": "1.1.0",
+  "modules": [
+    {
+      "test_id": "vault_encryption",
+      "name": "Vault Encryption",
+      "module_path": "app.tests.vault_encryption_test",
+      "object_name": "vault_encryption_test",
+      "expected_tests": 60,
+      "requires_database": false,
+      "enabled": true
+    },
+    {
+      "test_id": "vault_storage",
+      "name": "Vault Storage",
+      "module_path": "app.tests.vault_storage_test",
+      "object_name": "vault_storage_test",
+      "expected_tests": 50,
+      "requires_database": true,
+      "enabled": true
+    },
+    {
+      "test_id": "vault_service",
+      "name": "Vault Service",
+      "module_path": "app.tests.vault_service_test",
+      "object_name": "vault_service_test",
+      "expected_tests": 40,
+      "requires_database": true,
+      "enabled": true
+    },
+    {
+      "test_id": "cloud_accounts",
+      "name": "Cloud Accounts",
+      "module_path": "app.tests.cloud_accounts_test",
+      "object_name": "cloud_accounts_test",
+      "expected_tests": 40,
+      "requires_database": true,
+      "enabled": true
+    },
+    {
+      "test_id": "transactions",
+      "name": "Transactions",
+      "module_path": "app.tests.transactions_test",
+      "object_name": "transactions_test",
+      "expected_tests": 40,
+      "requires_database": true,
+      "enabled": true
+    },
+    {
+      "test_id": "cloud_accounts_service",
+      "name": "Cloud Accounts Service",
+      "module_path": "app.tests.cloud_accounts_service_test",
+      "object_name": "cloud_accounts_service_test",
+      "expected_tests": 41,
+      "requires_database": true,
+      "enabled": true
+    },
+    {
+      "test_id": "discovery",
+      "name": "Device Discovery",
+      "module_path": "app.tests.discovery_test",
+      "object_name": "discovery_test",
+      "expected_tests": 70,
+      "requires_database": false,
+      "enabled": true
+    }
+  ]
 }
