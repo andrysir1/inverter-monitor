@@ -1,0 +1,55 @@
+{
+    "schema_version": 1,
+    "registry_version": "1.0.0",
+    "adapters": [
+        {
+            "adapter_id": "dessmonitor",
+            "name": "DESSMonitor Discovery",
+            "module": "app.discovery.adapters.dessmonitor",
+            "class": "DessMonitorDiscoveryAdapter",
+            "version": "1.0.0",
+            "enabled": false,
+            "available_for_users": false,
+            "priority": 100,
+            "connection_modes": [
+                "cloud"
+            ],
+            "provider_ids": [
+                "dessmonitor"
+            ],
+            "transport_ids": [
+                "http"
+            ],
+            "capabilities": {
+                "automatic_discovery": true,
+                "cloud_discovery": true,
+                "local_discovery": false,
+                "direct_discovery": false,
+                "gateway_discovery": false,
+                "gateway_identification": true,
+                "device_identification": true,
+                "multiple_devices": true,
+                "protocol_detection": false,
+                "profile_matching": false,
+                "read_only_verification": false,
+                "manual_fallback": true,
+                "write_commands": false
+            }
+        }
+    ],
+    "policy": {
+        "automatic_adapter_selection": true,
+        "allow_multiple_adapters": true,
+        "allow_partial_results": true,
+        "allow_unknown_devices": true,
+        "allow_unknown_gateways": true,
+        "allow_manual_fallback": true,
+        "require_account_ownership": true,
+        "require_profile_verification": true,
+        "allow_unverified_monitoring": false,
+        "allow_unverified_control": false,
+        "allow_write_commands": false,
+        "allow_credentials_in_results": false,
+        "allow_automatic_registration": false
+    }
+}
