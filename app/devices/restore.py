@@ -20,16 +20,24 @@ class DeviceRestoreError(RuntimeError):
 
 class DeviceRestore:
 
-    version = "1.0.0"
+    version = "1.1.0"
 
     def __init__(
         self,
         account_service,
         manager=None,
-        storage=None
+        storage=None,
+        internal_test=False
     ):
 
+        if type(internal_test) is not bool:
+
+            raise DeviceRestoreError(
+                "Invalid internal test flag"
+            )
+
         self.account_service = account_service
+        self.internal_test = internal_test
 
         self.manager = (
             manager if manager is not None
@@ -214,8 +222,16 @@ class DeviceRestore:
                 "Device connection parameters missing"
             )
 
-        address = int(connection.device_address)
-        code = int(connection.device_code)
+        try:
+
+            address = int(connection.device_address)
+            code = int(connection.device_code)
+
+        except (TypeError, ValueError):
+
+            raise DeviceRestoreError(
+                "Invalid numeric connection parameters"
+            ) from None
 
         if not 1 <= address <= 247:
 
@@ -316,7 +332,8 @@ class DeviceRestore:
                     return {
                         "device_id": device_id,
                         "restored": True,
-                        "already_restored": True
+                        "already_restored": True,
+                        "control_allowed": False
                     }
 
                 raise DeviceRestoreError(
@@ -344,9 +361,14 @@ class DeviceRestore:
                 device.profile_id
             )
 
+            profile_version = profile.get(
+                "profile_version"
+            )
+
             if (
-                profile.get("version")
-                != device.profile_version
+                not isinstance(profile_version, str)
+                or not profile_version.strip()
+                or profile_version != device.profile_version
             ):
 
                 raise DeviceRestoreError(
@@ -378,6 +400,7 @@ class DeviceRestore:
                     adapter_id="profiled",
                     device_info=device,
                     connection=connection,
+                    internal_test=self.internal_test,
                     profile=profile,
                     protocol=protocol,
                     gateway=gateway,
@@ -441,6 +464,15 @@ class DeviceRestore:
                     user_id,
                     device.device_id
                 )
+
+            except DeviceRestoreError as error:
+
+                result = {
+                    "device_id": device.device_id,
+                    "restored": False,
+                    "error": type(error).__name__,
+                    "reason": str(error)
+                }
 
             except Exception as error:
 
@@ -533,5 +565,6 @@ class DeviceRestore:
             "restored_devices": len(self.restored),
             "cloud_connections": len(self.providers),
             "closed": self.closed,
+            "internal_test": self.internal_test,
             "control_allowed": False
         }
