@@ -158,7 +158,7 @@ class RestoreTests(unittest.IsolatedAsyncioTestCase):
             "app.devices.restore."
             "profile_loader.get_profile",
             return_value={
-                "version": "1.0.0"
+                "profile_version": "1.0.0"
             }
         ), patch(
             "app.devices.restore."
@@ -774,11 +774,68 @@ class RestoreTests(unittest.IsolatedAsyncioTestCase):
 
         info = self.restore.get_info()
 
-        self.assertEqual(info["version"], "1.0.0")
+        self.assertEqual(info["version"], "1.1.0")
         self.assertEqual(info["restored_devices"], 0)
         self.assertEqual(info["cloud_connections"], 0)
         self.assertFalse(info["closed"])
         self.assertFalse(info["control_allowed"])
+
+
+    def test_51_internal_test_default(self):
+        self.assertIs(self.restore.internal_test, False)
+        self.assertIs(self.restore.get_info()["internal_test"], False)
+
+    def test_52_internal_test_enabled(self):
+        service = DeviceRestore(
+            account_service=self.account_service,
+            manager=self.manager,
+            storage=self.storage,
+            internal_test=True
+        )
+        self.assertIs(service.internal_test, True)
+        self.assertIs(service.get_info()["internal_test"], True)
+
+    def test_53_invalid_internal_test_flag(self):
+        for value in (None, 0, 1, "true", []):
+            with self.subTest(value=value):
+                with self.assertRaises(DeviceRestoreError):
+                    DeviceRestore(
+                        account_service=self.account_service,
+                        internal_test=value
+                    )
+
+    async def test_54_internal_test_forwarded(self):
+        for flag in (False, True):
+            with self.subTest(flag=flag):
+                self.restore = DeviceRestore(
+                    account_service=self.account_service,
+                    manager=self.manager,
+                    storage=self.storage,
+                    internal_test=flag
+                )
+                try:
+                    await self.restore_device()
+                    self.assertIs(
+                        self.manager.register_device.await_args.kwargs[
+                            "internal_test"
+                        ], flag
+                    )
+                finally:
+                    await self.restore.close()
+
+    async def test_55_missing_profile_version(self):
+        with patch(
+            "app.devices.restore.profile_loader.get_profile",
+            return_value={"version": "1.0.0"}
+        ):
+            with self.assertRaisesRegex(
+                DeviceRestoreError, "Profile version mismatch"
+            ):
+                await self.restore.restore_device(
+                    self.user_id, self.device_id
+                )
+        self.manager.register_device.assert_not_awaited()
+        self.account_service.read_credential.assert_not_awaited()
 
 
 def run_restore_tests():
