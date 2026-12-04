@@ -3,6 +3,7 @@ import json
 from dataclasses import asdict
 
 from app.database import database
+from app.core.transactions import transactions
 
 from app.devices.base import (
     DeviceInfo,
@@ -13,6 +14,8 @@ from app.devices.base import (
 
 
 class DeviceStorage:
+
+    version = "1.1.0"
 
     def get_pool(self):
 
@@ -224,194 +227,190 @@ class DeviceStorage:
 
     async def create_tables(self):
 
-        pool = self.get_pool()
+        async with transactions.transaction():
 
-        async with pool.acquire() as conn:
+            await transactions.execute("""
+                CREATE TABLE IF NOT EXISTS
+                registered_devices (
 
-            async with conn.transaction():
+                    user_id TEXT NOT NULL,
 
-                await conn.execute("""
-                    CREATE TABLE IF NOT EXISTS
-                    registered_devices (
+                    device_id TEXT NOT NULL,
 
-                        user_id TEXT NOT NULL,
+                    device_type TEXT NOT NULL,
 
-                        device_id TEXT NOT NULL,
+                    adapter_id TEXT NOT NULL,
 
-                        device_type TEXT NOT NULL,
+                    name TEXT,
 
-                        adapter_id TEXT NOT NULL,
+                    manufacturer TEXT,
 
-                        name TEXT,
+                    model TEXT,
 
-                        manufacturer TEXT,
+                    serial_number TEXT,
 
-                        model TEXT,
+                    firmware_version TEXT,
 
-                        serial_number TEXT,
+                    hardware_version TEXT,
 
-                        firmware_version TEXT,
+                    rated_power_w INTEGER,
 
-                        hardware_version TEXT,
+                    nominal_voltage DOUBLE PRECISION,
 
-                        rated_power_w INTEGER,
+                    profile_id TEXT,
 
-                        nominal_voltage DOUBLE PRECISION,
+                    profile_version TEXT,
 
-                        profile_id TEXT,
+                    protocol_id TEXT,
 
-                        profile_version TEXT,
+                    enabled BOOLEAN NOT NULL
+                        DEFAULT TRUE,
 
-                        protocol_id TEXT,
+                    metadata JSONB NOT NULL
+                        DEFAULT '{}'::jsonb,
 
-                        enabled BOOLEAN NOT NULL
-                            DEFAULT TRUE,
+                    created_at TIMESTAMPTZ NOT NULL
+                        DEFAULT NOW(),
 
-                        metadata JSONB NOT NULL
-                            DEFAULT '{}'::jsonb,
+                    updated_at TIMESTAMPTZ NOT NULL
+                        DEFAULT NOW(),
 
-                        created_at TIMESTAMPTZ NOT NULL
-                            DEFAULT NOW(),
+                    PRIMARY KEY (
+                        user_id,
+                        device_id
+                    ),
 
-                        updated_at TIMESTAMPTZ NOT NULL
-                            DEFAULT NOW(),
-
-                        PRIMARY KEY (
-                            user_id,
-                            device_id
-                        ),
-
-                        FOREIGN KEY (user_id)
-                            REFERENCES users(id)
-                            ON DELETE CASCADE,
-
-                        CHECK (
-                            rated_power_w IS NULL
-                            OR rated_power_w > 0
-                        ),
-
-                        CHECK (
-                            nominal_voltage IS NULL
-                            OR nominal_voltage > 0
-                        )
-                    )
-                """)
-
-                await conn.execute("""
-                    CREATE TABLE IF NOT EXISTS
-                    device_connections (
-
-                        user_id TEXT NOT NULL,
-
-                        connection_id TEXT NOT NULL,
-
-                        device_id TEXT NOT NULL,
-
-                        connection_mode TEXT NOT NULL,
-
-                        provider_id TEXT,
-
-                        cloud_account_id TEXT,
-
-                        transport_id TEXT,
-
-                        gateway_id TEXT,
-
-                        gateway_adapter_id TEXT,
-
-                        external_device_id TEXT,
-
-                        device_address TEXT,
-
-                        device_code TEXT,
-
-                        credential_reference TEXT,
-
-                        parameters JSONB NOT NULL
-                            DEFAULT '{}'::jsonb,
-
-                        created_at TIMESTAMPTZ NOT NULL
-                            DEFAULT NOW(),
-
-                        updated_at TIMESTAMPTZ NOT NULL
-                            DEFAULT NOW(),
-
-                        PRIMARY KEY (
-                            user_id,
-                            connection_id
-                        ),
-
-                        UNIQUE (
-                            user_id,
-                            device_id
-                        ),
-
-                        FOREIGN KEY (
-                            user_id,
-                            device_id
-                        )
-                        REFERENCES registered_devices (
-                            user_id,
-                            device_id
-                        )
+                    FOREIGN KEY (user_id)
+                        REFERENCES users(id)
                         ON DELETE CASCADE,
 
-                        CHECK (
-                            connection_mode <> 'cloud'
-                            OR (
-                                provider_id IS NOT NULL
-                                AND cloud_account_id
-                                    IS NOT NULL
-                            )
-                        ),
+                    CHECK (
+                        rated_power_w IS NULL
+                        OR rated_power_w > 0
+                    ),
 
-                        CHECK (
-                            connection_mode <> 'direct'
-                            OR transport_id IS NOT NULL
-                        ),
+                    CHECK (
+                        nominal_voltage IS NULL
+                        OR nominal_voltage > 0
+                    )
+                )
+            """)
 
-                        CHECK (
-                            (
-                                gateway_id IS NULL
-                                AND gateway_adapter_id
-                                    IS NULL
-                            )
-                            OR (
-                                gateway_id IS NOT NULL
-                                AND gateway_adapter_id
-                                    IS NOT NULL
-                            )
+            await transactions.execute("""
+                CREATE TABLE IF NOT EXISTS
+                device_connections (
+
+                    user_id TEXT NOT NULL,
+
+                    connection_id TEXT NOT NULL,
+
+                    device_id TEXT NOT NULL,
+
+                    connection_mode TEXT NOT NULL,
+
+                    provider_id TEXT,
+
+                    cloud_account_id TEXT,
+
+                    transport_id TEXT,
+
+                    gateway_id TEXT,
+
+                    gateway_adapter_id TEXT,
+
+                    external_device_id TEXT,
+
+                    device_address TEXT,
+
+                    device_code TEXT,
+
+                    credential_reference TEXT,
+
+                    parameters JSONB NOT NULL
+                        DEFAULT '{}'::jsonb,
+
+                    created_at TIMESTAMPTZ NOT NULL
+                        DEFAULT NOW(),
+
+                    updated_at TIMESTAMPTZ NOT NULL
+                        DEFAULT NOW(),
+
+                    PRIMARY KEY (
+                        user_id,
+                        connection_id
+                    ),
+
+                    UNIQUE (
+                        user_id,
+                        device_id
+                    ),
+
+                    FOREIGN KEY (
+                        user_id,
+                        device_id
+                    )
+                    REFERENCES registered_devices (
+                        user_id,
+                        device_id
+                    )
+                    ON DELETE CASCADE,
+
+                    CHECK (
+                        connection_mode <> 'cloud'
+                        OR (
+                            provider_id IS NOT NULL
+                            AND cloud_account_id
+                                IS NOT NULL
+                        )
+                    ),
+
+                    CHECK (
+                        connection_mode <> 'direct'
+                        OR transport_id IS NOT NULL
+                    ),
+
+                    CHECK (
+                        (
+                            gateway_id IS NULL
+                            AND gateway_adapter_id
+                                IS NULL
+                        )
+                        OR (
+                            gateway_id IS NOT NULL
+                            AND gateway_adapter_id
+                                IS NOT NULL
                         )
                     )
-                """)
+                )
+            """)
 
-                await conn.execute("""
-                    CREATE INDEX IF NOT EXISTS
-                    idx_registered_devices_enabled
-                    ON registered_devices (
-                        user_id,
-                        enabled
-                    )
-                """)
+            await transactions.execute("""
+                CREATE INDEX IF NOT EXISTS
+                idx_registered_devices_enabled
+                ON registered_devices (
+                    user_id,
+                    enabled
+                )
+            """)
 
-                await conn.execute("""
-                    CREATE INDEX IF NOT EXISTS
-                    idx_device_connections_cloud
-                    ON device_connections (
-                        user_id,
-                        provider_id,
-                        cloud_account_id
-                    )
-                """)
+            await transactions.execute("""
+                CREATE INDEX IF NOT EXISTS
+                idx_device_connections_cloud
+                ON device_connections (
+                    user_id,
+                    provider_id,
+                    cloud_account_id
+                )
+            """)
 
-                await conn.execute("""
-                    CREATE INDEX IF NOT EXISTS
-                    idx_device_connections_gateway
-                    ON device_connections (
-                        user_id,
-                        gateway_id
-                    )
-                """)
+            await transactions.execute("""
+                CREATE INDEX IF NOT EXISTS
+                idx_device_connections_gateway
+                ON device_connections (
+                    user_id,
+                    gateway_id
+                )
+            """)
 
         print(
             "Device storage tables initialized: OK",
@@ -497,115 +496,111 @@ class DeviceStorage:
             connection.parameters
         )
 
-        pool = self.get_pool()
+        async with transactions.transaction():
 
-        async with pool.acquire() as conn:
+            owner_exists = await transactions.fetchval("""
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM users
+                    WHERE id = $1
+                    AND is_active = TRUE
+                )
+            """, user_id)
 
-            async with conn.transaction():
+            if not owner_exists:
 
-                owner_exists = await conn.fetchval("""
-                    SELECT EXISTS (
-                        SELECT 1
-                        FROM users
-                        WHERE id = $1
-                        AND is_active = TRUE
-                    )
-                """, user_id)
+                raise DeviceOwnershipError(
+                    "User unavailable"
+                )
 
-                if not owner_exists:
+            await transactions.execute("""
+                INSERT INTO registered_devices (
 
-                    raise DeviceOwnershipError(
-                        "User unavailable"
-                    )
-
-                await conn.execute("""
-                    INSERT INTO registered_devices (
-
-                        user_id,
-                        device_id,
-                        device_type,
-                        adapter_id,
-                        name,
-                        manufacturer,
-                        model,
-                        serial_number,
-                        firmware_version,
-                        hardware_version,
-                        rated_power_w,
-                        nominal_voltage,
-                        profile_id,
-                        profile_version,
-                        protocol_id,
-                        enabled,
-                        metadata
-
-                    ) VALUES (
-
-                        $1, $2, $3, $4, $5,
-                        $6, $7, $8, $9, $10,
-                        $11, $12, $13, $14,
-                        $15, $16, $17::jsonb
-                    )
-                """,
                     user_id,
-                    device.device_id,
-                    device.device_type,
+                    device_id,
+                    device_type,
                     adapter_id,
-                    device.name,
-                    device.manufacturer,
-                    device.model,
-                    device.serial_number,
-                    device.firmware_version,
-                    device.hardware_version,
-                    device.rated_power_w,
-                    device.nominal_voltage,
-                    device.profile_id,
-                    device.profile_version,
-                    device.protocol_id,
-                    device.enabled,
+                    name,
+                    manufacturer,
+                    model,
+                    serial_number,
+                    firmware_version,
+                    hardware_version,
+                    rated_power_w,
+                    nominal_voltage,
+                    profile_id,
+                    profile_version,
+                    protocol_id,
+                    enabled,
                     metadata
+
+                ) VALUES (
+
+                    $1, $2, $3, $4, $5,
+                    $6, $7, $8, $9, $10,
+                    $11, $12, $13, $14,
+                    $15, $16, $17::jsonb
                 )
+            """,
+                user_id,
+                device.device_id,
+                device.device_type,
+                adapter_id,
+                device.name,
+                device.manufacturer,
+                device.model,
+                device.serial_number,
+                device.firmware_version,
+                device.hardware_version,
+                device.rated_power_w,
+                device.nominal_voltage,
+                device.profile_id,
+                device.profile_version,
+                device.protocol_id,
+                device.enabled,
+                metadata
+            )
 
-                await conn.execute("""
-                    INSERT INTO device_connections (
+            await transactions.execute("""
+                INSERT INTO device_connections (
 
-                        user_id,
-                        connection_id,
-                        device_id,
-                        connection_mode,
-                        provider_id,
-                        cloud_account_id,
-                        transport_id,
-                        gateway_id,
-                        gateway_adapter_id,
-                        external_device_id,
-                        device_address,
-                        device_code,
-                        credential_reference,
-                        parameters
-
-                    ) VALUES (
-
-                        $1, $2, $3, $4, $5,
-                        $6, $7, $8, $9, $10,
-                        $11, $12, $13, $14::jsonb
-                    )
-                """,
                     user_id,
-                    connection.connection_id,
-                    device.device_id,
-                    connection.connection_mode,
-                    connection.provider_id,
-                    connection.cloud_account_id,
-                    connection.transport_id,
-                    connection.gateway_id,
-                    connection.gateway_adapter_id,
-                    connection.external_device_id,
-                    connection.device_address,
-                    connection.device_code,
-                    connection.credential_reference,
+                    connection_id,
+                    device_id,
+                    connection_mode,
+                    provider_id,
+                    cloud_account_id,
+                    transport_id,
+                    gateway_id,
+                    gateway_adapter_id,
+                    external_device_id,
+                    device_address,
+                    device_code,
+                    credential_reference,
                     parameters
+
+                ) VALUES (
+
+                    $1, $2, $3, $4, $5,
+                    $6, $7, $8, $9, $10,
+                    $11, $12, $13, $14::jsonb
                 )
+            """,
+                user_id,
+                connection.connection_id,
+                device.device_id,
+                connection.connection_mode,
+                connection.provider_id,
+                connection.cloud_account_id,
+                connection.transport_id,
+                connection.gateway_id,
+                connection.gateway_adapter_id,
+                connection.external_device_id,
+                connection.device_address,
+                connection.device_code,
+                connection.credential_reference,
+                parameters
+            )
 
         return await self.get_device(
             user_id,
@@ -628,9 +623,7 @@ class DeviceStorage:
             "device ID"
         )
 
-        pool = self.get_pool()
-
-        row = await pool.fetchrow("""
+        row = await transactions.fetchrow("""
             SELECT d.*
             FROM registered_devices d
             JOIN users u
@@ -667,9 +660,7 @@ class DeviceStorage:
             "device ID"
         )
 
-        pool = self.get_pool()
-
-        row = await pool.fetchrow("""
+        row = await transactions.fetchrow("""
             SELECT c.*
             FROM device_connections c
             JOIN users u
@@ -706,9 +697,7 @@ class DeviceStorage:
             "device ID"
         )
 
-        pool = self.get_pool()
-
-        adapter_id = await pool.fetchval("""
+        adapter_id = await transactions.fetchval("""
             SELECT d.adapter_id
             FROM registered_devices d
             JOIN users u
@@ -740,9 +729,7 @@ class DeviceStorage:
             "user ID"
         )
 
-        pool = self.get_pool()
-
-        rows = await pool.fetch("""
+        rows = await transactions.fetch("""
             SELECT d.*
             FROM registered_devices d
             JOIN users u
@@ -794,9 +781,7 @@ class DeviceStorage:
                 "Device name too long"
             )
 
-        pool = self.get_pool()
-
-        row = await pool.fetchrow("""
+        row = await transactions.fetchrow("""
             UPDATE registered_devices d
 
             SET name = $3,
@@ -849,9 +834,7 @@ class DeviceStorage:
                 "Invalid enabled status"
             )
 
-        pool = self.get_pool()
-
-        row = await pool.fetchrow("""
+        row = await transactions.fetchrow("""
             UPDATE registered_devices d
 
             SET enabled = $3,
@@ -888,9 +871,7 @@ class DeviceStorage:
             "user ID"
         )
 
-        pool = self.get_pool()
-
-        row = await pool.fetchrow("""
+        row = await transactions.fetchrow("""
             SELECT
 
                 COUNT(*) AS total,
@@ -918,73 +899,35 @@ class DeviceStorage:
             "disabled_devices": row["disabled"]
         }
 
-    async def get_device_configuration(
-        self,
-        user_id,
-        device_id
-    ):
+    async def get_device_configuration(self, user_id, device_id):
 
-        pool = self.get_pool()
+        self.validate_identifier(user_id, "user ID")
+        self.validate_identifier(device_id, "device ID")
 
-        self.validate_identifier(
-            user_id,
-            "user ID"
-        )
+        row = await transactions.fetchrow("""
+            SELECT d.*, row_to_json(c) AS connection_data
+            FROM registered_devices d
+            JOIN users u ON u.id = d.user_id
+            LEFT JOIN device_connections c
+                ON c.user_id = d.user_id
+                AND c.device_id = d.device_id
+            WHERE d.user_id = $1
+                AND d.device_id = $2
+                AND u.is_active = TRUE
+        """, user_id, device_id)
 
-        self.validate_identifier(
-            device_id,
-            "device ID"
-        )
+        if row is None:
+            raise DeviceOwnershipError("Device unavailable")
 
-        async with pool.acquire() as conn:
-
-            async with conn.transaction(
-                isolation="repeatable_read",
-                readonly=True
-            ):
-
-                device_row = await conn.fetchrow("""
-                    SELECT d.*
-                    FROM registered_devices d
-                    JOIN users u
-                        ON u.id = d.user_id
-                    WHERE d.user_id = $1
-                        AND d.device_id = $2
-                        AND u.is_active = TRUE
-                """,
-                    user_id,
-                    device_id
-                )
-
-                if device_row is None:
-
-                    raise DeviceOwnershipError(
-                        "Device unavailable"
-                    )
-
-                connection_row = await conn.fetchrow("""
-                    SELECT *
-                    FROM device_connections
-                    WHERE user_id = $1
-                        AND device_id = $2
-                """,
-                    user_id,
-                    device_id
-                )
-
-                if connection_row is None:
-
-                    raise DeviceCapabilityError(
-                        "Device connection missing"
-                    )
+        connection_row = row["connection_data"]
+        if connection_row is None:
+            raise DeviceCapabilityError("Device connection missing")
 
         return {
-            "adapter_id": device_row["adapter_id"],
-            "device": self.decode_device(
-                device_row
-            ),
+            "adapter_id": row["adapter_id"],
+            "device": self.decode_device(row),
             "connection": self.decode_connection(
-                connection_row
+                self.decode_json(connection_row)
             )
         }
 
@@ -1004,9 +947,7 @@ class DeviceStorage:
             "device ID"
         )
 
-        pool = self.get_pool()
-
-        row = await pool.fetchrow("""
+        row = await transactions.fetchrow("""
             DELETE FROM registered_devices d
 
             WHERE d.user_id = $1
