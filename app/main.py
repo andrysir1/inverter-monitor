@@ -1095,7 +1095,7 @@ async def run_device_storage_test():
 async def lifespan(app: FastAPI):
 
     print(
-        "Inverter Monitor v0.19.0 starting",
+        "Inverter Monitor v0.20.0 starting",
         flush=True
     )
 
@@ -1309,17 +1309,38 @@ async def lifespan(app: FastAPI):
         flush=True
     )
 
+    energy_worker = None
+
     try:
 
         await poller.start()
+
+        try:
+            from app.energy.worker import energy_worker
+
+            await energy_worker.initialize()
+            await energy_worker.start()
+            print("ENERGY WORKER STARTED", flush=True)
+
+        except Exception as error:
+            print(
+                "Energy worker startup error: "
+                + type(error).__name__,
+                flush=True
+            )
 
         yield
 
     finally:
 
-        await poller.stop()
-
-        await database.close()
+        try:
+            if energy_worker is not None:
+                await energy_worker.stop()
+        finally:
+            try:
+                await poller.stop()
+            finally:
+                await database.close()
 
         print(
             "Inverter Monitor stopped",
@@ -1329,7 +1350,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Inverter Monitor",
-    version="0.19.0",
+    version="0.20.0",
     lifespan=lifespan,
     docs_url=None,
     redoc_url=None,
