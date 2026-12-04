@@ -15,6 +15,7 @@ from app.database import database
 from app.energy.integration import EnergyIntegrator
 from app.energy.quality import energy_quality
 from app.energy.balance import energy_balance
+from app.energy.samples import EnergySamples
 
 
 # ==========================================
@@ -54,6 +55,7 @@ class EnergyAccumulator:
         self.expected_seconds = 0.0
 
         self.samples = 0
+        self.sample_counts = EnergySamples()
 
         self.grid_consumption_seconds = 0.0
         self.grid_idle_seconds = 0.0
@@ -104,6 +106,7 @@ class EnergyAccumulator:
         )
 
         self.samples += other.samples
+        self.sample_counts.merge(other.sample_counts)
 
         self.grid_consumption_seconds += (
             other.grid_consumption_seconds
@@ -131,7 +134,8 @@ class EnergyAccumulator:
 
         return energy_quality.calculate(
             self.expected_seconds,
-            self.common_coverage
+            self.common_coverage,
+            self.sample_counts.common
         )
 
     def get_common_values(self):
@@ -164,7 +168,8 @@ class EnergyAccumulator:
                 energy_quality.build_metric(
                     round(value, 6),
                     self.expected_seconds,
-                    self.coverage[field]
+                    self.coverage[field],
+                    self.sample_counts.get_metric_count(field)
                 )
             )
 
@@ -182,7 +187,8 @@ class EnergyAccumulator:
                 self.expected_seconds,
                 self.coverage[
                     "grid_import_kwh"
-                ]
+                ],
+                self.sample_counts.get_grid_count()
             )
         )
 
@@ -198,6 +204,7 @@ class EnergyAccumulator:
                 common_quality.to_dict(),
 
             "samples": self.samples,
+            "sample_counts": self.sample_counts.to_dict(),
 
             "grid_consumption_seconds": (
                 round(
@@ -229,7 +236,7 @@ class EnergyAccumulator:
 
 class EnergyHistory:
 
-    history_version = "1.0.0"
+    history_version = "1.1.0"
 
     QUERY = """
         SELECT
@@ -856,7 +863,9 @@ class EnergyHistory:
                                 else "night"
                             )
 
-                            buckets[sample_index][period].samples += 1
+                            target = buckets[sample_index][period]
+                            target.samples += 1
+                            target.sample_counts.add(row)
 
                     if previous is not None:
 
