@@ -13,6 +13,7 @@ from app.statistics import statistics
 from app.security import require_user
 from app.dashboard import dashboard_page
 from app.profile_loader import profile_loader
+from app.energy.api import router as energy_router
 
 
 def initialize_transports():
@@ -1095,7 +1096,7 @@ async def run_device_storage_test():
 async def lifespan(app: FastAPI):
 
     print(
-        "Inverter Monitor v0.20.0 starting",
+        "Inverter Monitor v0.21.0 starting",
         flush=True
     )
 
@@ -1350,12 +1351,15 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Inverter Monitor",
-    version="0.20.0",
+    version="0.21.0",
     lifespan=lifespan,
     docs_url=None,
     redoc_url=None,
     openapi_url=None
 )
+
+
+app.include_router(energy_router)
 
 
 @app.get("/")
