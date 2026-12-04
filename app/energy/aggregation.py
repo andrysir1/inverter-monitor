@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 from app.energy.history import EnergyAccumulator
 from app.energy.quality import energy_quality
+from app.energy.samples import EnergySamples
 
 
 # ==========================================
@@ -50,7 +51,7 @@ class EnergyAggregate:
     day: dict
     night: dict
 
-    schema_version: int = 1
+    schema_version: int = 2
 
 
 # ==========================================
@@ -60,9 +61,9 @@ class EnergyAggregate:
 
 class EnergyAggregation:
 
-    aggregation_version = "1.0.0"
+    aggregation_version = "1.1.0"
 
-    SCHEMA_VERSION = 1
+    SCHEMA_VERSION = 2
 
     RESOLUTIONS = (
         "5_minutes",
@@ -198,6 +199,9 @@ class EnergyAggregation:
             "samples":
                 accumulator.samples,
 
+            "sample_counts":
+                accumulator.sample_counts.to_dict(),
+
             "grid_consumption_seconds":
                 accumulator.grid_consumption_seconds,
 
@@ -228,6 +232,7 @@ class EnergyAggregation:
             "common_coverage",
             "expected_seconds",
             "samples",
+            "sample_counts",
             "grid_consumption_seconds",
             "grid_idle_seconds"
         }
@@ -276,6 +281,10 @@ class EnergyAggregation:
             )
         )
 
+        accumulator.sample_counts = EnergySamples.from_dict(
+            payload["sample_counts"]
+        )
+
         accumulator.grid_consumption_seconds = (
             self.validate_number(
                 payload["grid_consumption_seconds"]
@@ -302,6 +311,11 @@ class EnergyAggregation:
         self,
         accumulator
     ):
+
+        accumulator.sample_counts.validate()
+
+        if accumulator.samples != accumulator.sample_counts.total:
+            raise AggregationError("Inconsistent total sample count")
 
         tolerance = 0.000001
 
@@ -946,6 +960,8 @@ class EnergyAggregation:
             "day_night_separation": True,
 
             "per_metric_coverage": True,
+
+            "per_metric_sample_counts": True,
 
             "common_balance_coverage": True,
 
