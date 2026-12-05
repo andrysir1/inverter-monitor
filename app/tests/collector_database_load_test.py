@@ -1,5 +1,5 @@
 # FILE: app/tests/collector_database_load_test.py
-# VERSION: 1.0.0
+# VERSION: 1.0.1
 # PURPOSE: PostgreSQL collector load test
 
 import argparse
@@ -7,6 +7,7 @@ import asyncio
 import importlib
 import math
 import random
+import re
 import time
 import uuid
 
@@ -26,28 +27,62 @@ from app.collector.base import (
 from app.collector.storage import CollectorStorage
 
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 
 class IsolatedTransactions:
+    """Route benchmark SQL exclusively to uniquely named test tables."""
 
-    def __init__(self, schema):
-        self.schema = schema
+    def __init__(self, prefix):
+        self.prefix = prefix
+        self.schema = None
+        self.names = {
+            name: prefix + suffix
+            for name, suffix in {
+                "users": "_users",
+                "registered_devices": "_devices",
+                "collector_measurements": "_measurements",
+                "collector_measurements_time_idx": "_time_idx",
+            }.items()
+        }
+
+    def qualified(self, name):
+        schema = self.schema.replace('"', '""')
+        return f'"{schema}"."{self.names[name]}"'
+
+    def rewrite(self, sql):
+        if self.schema is None:
+            raise RuntimeError("Test schema not configured")
+        def replace(match):
+            name = match.group(0)
+            if name == "collector_measurements_time_idx":
+                return f'"{self.names[name]}"'
+            return self.qualified(name)
+        return re.sub(
+            r"\b(?:collector_measurements_time_idx|collector_measurements|registered_devices|users)\b",
+            replace, sql,
+        )
 
     @asynccontextmanager
     async def transaction(self):
-
         async with transactions.transaction():
-
-            await transactions.execute(
-                f'SET LOCAL search_path TO '
-                f'"{self.schema}", pg_catalog'
-            )
-
+            await transactions.execute("SET LOCAL search_path TO pg_catalog")
             yield
 
-    def __getattr__(self, name):
-        return getattr(transactions, name)
+    async def execute(self, sql, *args, **kwargs):
+        return await transactions.execute(self.rewrite(sql), *args, **kwargs)
+
+    async def executemany(self, sql, *args, **kwargs):
+        return await transactions.executemany(self.rewrite(sql), *args, **kwargs)
+
+    async def fetchrow(self, sql, *args, **kwargs):
+        return await transactions.fetchrow(self.rewrite(sql), *args, **kwargs)
+
+    async def fetchval(self, sql, *args, **kwargs):
+        return await transactions.fetchval(self.rewrite(sql), *args, **kwargs)
+
+    async def fetch(self, sql, *args, **kwargs):
+        return await transactions.fetch(self.rewrite(sql), *args, **kwargs)
 
 
 def percentile(values, percent):
@@ -141,17 +176,28 @@ class DatabaseLoadTest:
         self.started_at = None
         self.base_timestamp = None
         self.max_queue = 0
-        self.schema_created = False
+        self.tables_created = False
 
     async def setup(self):
 
         await database.connect()
 
-        await transactions.execute(
-            f'CREATE SCHEMA "{self.schema}"'
+        self.isolated.schema = await transactions.fetchval(
+            "SELECT current_schema()"
         )
-
-        self.schema_created = True
+        if not self.isolated.schema:
+            raise RuntimeError("No writable schema selected")
+        if not await transactions.fetchval(
+            "SELECT has_schema_privilege(current_user, $1, 'CREATE')",
+            self.isolated.schema,
+        ):
+            raise RuntimeError("No CREATE privilege in existing schema")
+        for name in self.isolated.names:
+            if await transactions.fetchval(
+                "SELECT to_regclass($1) IS NOT NULL",
+                self.isolated.qualified(name),
+            ):
+                raise RuntimeError("Test relation name collision")
 
         async with self.isolated.transaction():
 
@@ -211,30 +257,16 @@ class DatabaseLoadTest:
                 ],
             )
 
+        self.tables_created = True
         await self.storage.initialize()
 
         async with self.isolated.transaction():
-
-            table_schema = (
-                await self.isolated.fetchval(
-                    """
-                    SELECT n.nspname
-                    FROM pg_class c
-                    JOIN pg_namespace n
-                        ON n.oid = c.relnamespace
-                    WHERE c.oid =
-                        to_regclass(
-                            'collector_measurements'
-                        )
-                    """
-                )
-            )
-
-            if table_schema != self.schema:
-
-                raise RuntimeError(
-                    "Test schema isolation failed"
-                )
+            for name in ("users", "registered_devices", "collector_measurements"):
+                if not await transactions.fetchval(
+                    "SELECT to_regclass($1) IS NOT NULL",
+                    self.isolated.qualified(name),
+                ):
+                    raise RuntimeError("Test table isolation failed")
 
     async def seed(self):
 
@@ -457,10 +489,9 @@ class DatabaseLoadTest:
 
             size = await self.isolated.fetchval(
                 """
-                SELECT pg_total_relation_size(
-                    'collector_measurements'
-                )
-                """
+                SELECT pg_total_relation_size($1::regclass)
+                """,
+                self.isolated.qualified("collector_measurements"),
             )
 
         return dict(row), size
@@ -486,7 +517,7 @@ class DatabaseLoadTest:
         print(f"CHANGE: {self.args.change}%")
         print(f"ACTIVE: {self.args.active}%")
         print(f"DURATION: {self.args.duration}s")
-        print(f"SCHEMA: {self.schema}")
+        print(f"TEST PREFIX: {self.schema}")
         print("=" * 48, flush=True)
 
         try:
@@ -729,16 +760,18 @@ class DatabaseLoadTest:
 
             try:
 
-                if self.schema_created:
-
-                    await transactions.execute(
-                        f'DROP SCHEMA '
-                        f'"{self.schema}" CASCADE'
-                    )
-
-                    print(
-                        "TEST SCHEMA REMOVED: YES"
-                    )
+                if self.tables_created:
+                    async with transactions.transaction():
+                        for name in (
+                            "collector_measurements", "registered_devices", "users"
+                        ):
+                            await transactions.execute(
+                                "DROP TABLE IF EXISTS "
+                                + self.isolated.qualified(name)
+                            )
+                    print("TEST TABLES REMOVED: YES")
+                else:
+                    print("TEST TABLES CREATED: NO")
 
             finally:
 
@@ -747,7 +780,7 @@ class DatabaseLoadTest:
                 print("DATABASE CLOSED: YES")
 
                 print(
-                    "LEGACY DATA MODIFIED: NO",
+                    "LEGACY TABLES TARGETED BY BENCHMARK: NO",
                     flush=True,
                 )
 
