@@ -1,6 +1,6 @@
 
 # FILE: app/tests/collector_batch_wal_test.py
-# VERSION: 1.0.0
+# VERSION: 1.0.1
 
 import asyncio
 import importlib
@@ -18,7 +18,7 @@ from app.tests.collector_batch_load_test import (
 )
 
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 
 class WalTransactions(TestTransactions):
@@ -31,7 +31,6 @@ class WalTransactions(TestTransactions):
             r"collector_bench_[a-f0-9]{32}",
             prefix
         ):
-
             raise ValueError(
                 "Invalid benchmark prefix"
             )
@@ -107,7 +106,6 @@ class WalLoadTest(BatchLoadTest):
     async def setup(self):
 
         tx = self.transactions
-
         conn = self.connection
 
         print(
@@ -211,7 +209,7 @@ class WalLoadTest(BatchLoadTest):
 
             persistence = await conn.fetchval(
                 """
-                SELECT c.relpersistence
+                SELECT c.relpersistence::text
                 FROM pg_class c
                 JOIN pg_namespace n
                     ON n.oid = c.relnamespace
@@ -221,10 +219,16 @@ class WalLoadTest(BatchLoadTest):
                 name
             )
 
+            print(
+                f"TABLE: {name} "
+                f"PERSISTENCE: {persistence!r}"
+            )
+
             if persistence != "p":
 
                 raise RuntimeError(
-                    "Permanent table verification failed"
+                    "Permanent table verification failed: "
+                    f"{name}, value={persistence!r}"
                 )
 
         await conn.execute(
@@ -239,6 +243,23 @@ class WalLoadTest(BatchLoadTest):
 
             raise RuntimeError(
                 "Synchronous commit unavailable"
+            )
+
+        fsync = await conn.fetchval(
+            "SHOW fsync"
+        )
+
+        wal_level = await conn.fetchval(
+            "SHOW wal_level"
+        )
+
+        print(f"FSYNC: {fsync}")
+        print(f"WAL LEVEL: {wal_level}")
+
+        if fsync != "on":
+
+            raise RuntimeError(
+                "PostgreSQL fsync is disabled"
             )
 
         await conn.executemany(
@@ -309,7 +330,6 @@ class WalLoadTest(BatchLoadTest):
         )
 
         errors = 0
-
         seen = set()
 
         for row in rows:
@@ -326,7 +346,6 @@ class WalLoadTest(BatchLoadTest):
             if expected is None:
 
                 errors += 1
-
                 continue
 
             timestamp, values = expected
