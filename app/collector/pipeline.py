@@ -1,5 +1,5 @@
 # FILE: app/collector/pipeline.py
-# VERSION: 1.0.1
+# VERSION: 1.0.2
 
 import asyncio
 import time
@@ -30,7 +30,7 @@ from app.collector.receipt_cleanup import (
 )
 
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 
 RETRY_DELAYS = (1, 2, 5, 10, 30)
 
@@ -78,10 +78,6 @@ class CollectorPipeline:
         self._handoff = asyncio.Lock()
         self._lifecycle = asyncio.Lock()
 
-        # Persistent in-memory handoff barrier.
-        # Retained across failed enqueue and
-        # acknowledgement attempts.
-
         self._pending_handoff_id = None
 
         self._tasks = {}
@@ -105,6 +101,8 @@ class CollectorPipeline:
         self._committed = 0
         self._replayed = 0
         self._rejected = 0
+
+        self._recovered_ram_acks = 0
 
         self._retries = {
             "spool": 0,
@@ -391,6 +389,158 @@ class CollectorPipeline:
                 "Invalid SQLite enqueue confirmation"
             )
 
+    @staticmethod
+    def _ram_ack_state(
+        batch,
+        before,
+        after
+    ):
+
+        pending_id = after[
+            "inflight_batch_id"
+        ]
+
+        acknowledged = after[
+            "acknowledged"
+        ]
+
+        acknowledged_batches = after[
+            "acknowledged_batches"
+        ]
+
+        previous_acknowledged = before[
+            "acknowledged"
+        ]
+
+        previous_batches = before[
+            "acknowledged_batches"
+        ]
+
+        # State 1:
+        # The original batch still belongs to RAM.
+        # No acknowledgement has been applied.
+
+        if (
+            pending_id == batch.batch_id
+
+            and acknowledged
+                == previous_acknowledged
+
+            and acknowledged_batches
+                == previous_batches
+
+            and after["inflight"]
+                == batch.count
+        ):
+
+            return "pending"
+
+        # State 2:
+        # The original batch has been released.
+        # Both acknowledgement counters must
+        # confirm exactly one completed batch.
+
+        if (
+            pending_id is None
+
+            and after["inflight"] == 0
+
+            and acknowledged
+                == previous_acknowledged
+                    + batch.count
+
+            and acknowledged_batches
+                == previous_batches + 1
+        ):
+
+            return "released"
+
+        # Any other state violates the
+        # single-consumer ownership contract.
+
+        raise PipelineError(
+            "RAM acknowledgement state conflict"
+        )
+
+    async def _acknowledge_ram(self, batch):
+
+        # Called only after verified durable
+        # SQLite enqueue, under handoff lock.
+
+        before = await self.buffer.get_status()
+
+        if (
+            before["inflight_batch_id"]
+                != batch.batch_id
+
+            or before["inflight"]
+                != batch.count
+        ):
+
+            raise PipelineError(
+                "RAM batch ownership not verified"
+            )
+
+        try:
+
+            result = await self.buffer.acknowledge(
+                batch.batch_id
+            )
+
+        except asyncio.CancelledError:
+
+            # Cancellation is not a normal retry.
+            # Preserve the handoff barrier.
+
+            raise
+
+        except Exception:
+
+            after = (
+                await self.buffer.get_status()
+            )
+
+            state = self._ram_ack_state(
+                batch,
+                before,
+                after
+            )
+
+            if state == "released":
+
+                # SQLite already owns the durable
+                # batch. RAM released it successfully.
+                # Only the response was lost.
+
+                self._recovered_ram_acks += 1
+
+                return
+
+            # The original batch still exists.
+            # The outer worker may retry safely.
+
+            raise
+
+        after = await self.buffer.get_status()
+
+        state = self._ram_ack_state(
+            batch,
+            before,
+            after
+        )
+
+        if (
+            state != "released"
+
+            or type(result) is not int
+
+            or result != batch.count
+        ):
+
+            raise PipelineError(
+                "Invalid RAM acknowledgement"
+            )
+
     async def _spool_worker(self):
 
         attempt = 0
@@ -408,12 +558,6 @@ class CollectorPipeline:
                 try:
 
                     async with self._handoff:
-
-                        # Register ownership before
-                        # starting SQLite enqueue.
-                        #
-                        # Do not clear ownership when
-                        # an operation raises an error.
 
                         if self._pending_handoff_id is None:
 
@@ -439,12 +583,13 @@ class CollectorPipeline:
                             result
                         )
 
-                        await self.buffer.acknowledge(
-                            batch.batch_id
-                        )
+                        # Recover a lost acknowledgement
+                        # response without retrying an
+                        # already released RAM batch.
 
-                        # Clear the barrier only after
-                        # successful RAM acknowledgement.
+                        await self._acknowledge_ram(
+                            batch
+                        )
 
                         self._pending_handoff_id = None
 
@@ -462,8 +607,6 @@ class CollectorPipeline:
                     break
 
                 except asyncio.CancelledError:
-
-                    # Keep pending handoff identity.
 
                     raise
 
@@ -483,10 +626,6 @@ class CollectorPipeline:
                     await self.buffer.retry(
                         batch.batch_id
                     )
-
-                    # The general lock is released.
-                    # The pending UUID remains protected.
-                    # Older batches can still be drained.
 
                     self._wake.set()
 
@@ -552,11 +691,6 @@ class CollectorPipeline:
 
                     batch = await self.spool.peek()
 
-                    # Never send the current RAM-owned
-                    # batch to PostgreSQL.
-                    #
-                    # Earlier batches remain eligible.
-
                     if (
                         batch is not None
 
@@ -591,9 +725,6 @@ class CollectorPipeline:
                 )
 
                 async with self._handoff:
-
-                    # Additional defensive check
-                    # before deleting the local batch.
 
                     if (
                         batch.batch_id
@@ -885,6 +1016,9 @@ class CollectorPipeline:
             "replayed_batches": self._replayed,
             "rejected": self._rejected,
 
+            "recovered_ram_acknowledgements":
+                self._recovered_ram_acks,
+
             "admission_rate": (
                 self._accepted / elapsed
             ),
@@ -930,20 +1064,18 @@ class CollectorPipeline:
 
             if worker is not None:
 
-                try:
+                # asyncio.wait does not propagate
+                # cancellation of the observed worker.
+                #
+                # A timeout does not cancel the worker.
+                #
+                # Cancellation of stop() itself still
+                # propagates to its caller.
 
-                    await asyncio.wait_for(
-                        asyncio.shield(worker),
-                        timeout=timeout
-                    )
-
-                except asyncio.TimeoutError:
-
-                    pass
-
-                except Exception:
-
-                    pass
+                await asyncio.wait(
+                    {worker},
+                    timeout=timeout
+                )
 
             ram = await self.buffer.get_status()
 
@@ -1010,6 +1142,12 @@ class CollectorPipeline:
             "handoff_protection_across_retries": True,
 
             "older_batches_can_drain": True,
+
+            "ram_acknowledgement_recovery": True,
+
+            "ram_acknowledgement_counter_validation": True,
+
+            "cancelled_worker_shutdown_handling": True,
 
             "sequential_postgres_writer": True,
 
