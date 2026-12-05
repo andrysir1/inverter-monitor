@@ -150,7 +150,8 @@ class RestoreIntegrationTest:
         self.restore = DeviceRestore(
             account_service=self.account_service,
             manager=self.manager,
-            storage=device_storage
+            storage=device_storage,
+            internal_test=True
         )
 
     async def create_user(self):
