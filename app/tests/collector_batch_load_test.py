@@ -995,7 +995,7 @@ def parse_args():
 
     args = parser.parse_args()
 
-    if not 1 <= args.devices <= 1000:
+    if not 1 <= args.devices <= 5000:
 
         parser.error(
             "Devices must be 1-1000"
