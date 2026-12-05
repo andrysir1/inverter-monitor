@@ -99,7 +99,7 @@ class ProfiledDevice(Device):
 
         if (
             device.profile_version is not None
-            and device.profile_version != profile.get("version")
+            and device.profile_version != profile.get("profile_version")
         ):
 
             raise DeviceCompatibilityError(
