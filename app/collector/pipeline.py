@@ -1,12 +1,12 @@
-
 # FILE: app/collector/pipeline.py
-# VERSION: 1.0.0
+# VERSION: 1.0.1
 
 import asyncio
 import time
 
 from app.collector.base import (
-    CollectorStateError
+    CollectorStateError,
+    CollectorValidationError
 )
 
 from app.collector.buffer import (
@@ -29,12 +29,8 @@ from app.collector.receipt_cleanup import (
     CollectorReceiptCleanup
 )
 
-from app.collector.base import (
-    CollectorValidationError
-)
 
-
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 RETRY_DELAYS = (1, 2, 5, 10, 30)
 
@@ -81,6 +77,12 @@ class CollectorPipeline:
 
         self._handoff = asyncio.Lock()
         self._lifecycle = asyncio.Lock()
+
+        # Persistent in-memory handoff barrier.
+        # Retained across failed enqueue and
+        # acknowledgement attempts.
+
+        self._pending_handoff_id = None
 
         self._tasks = {}
 
@@ -150,8 +152,6 @@ class CollectorPipeline:
 
     def _record_error(self, worker, error):
 
-        # Do not expose credentials or raw SQL.
-
         self._errors[worker] = (
             type(error).__name__
         )
@@ -160,13 +160,18 @@ class CollectorPipeline:
 
         self._record_error(worker, error)
 
-        self._fatal_error = {
-            "worker": worker,
-            "error_type": type(error).__name__
-        }
+        if self._fatal_error is None:
+
+            self._fatal_error = {
+                "worker": worker,
+                "error_type": type(error).__name__
+            }
 
         self._accepting = False
         self._remote_ready = False
+
+        self._wake.set()
+        self._ack_wake.set()
 
     async def _wait(self, event, timeout):
 
@@ -194,6 +199,7 @@ class CollectorPipeline:
             if (
                 not self._stopping
                 and not self._closed
+                and self._fatal_error is None
             ):
 
                 raise PipelineError(
@@ -201,6 +207,18 @@ class CollectorPipeline:
                 )
 
         except asyncio.CancelledError:
+
+            if (
+                not self._stopping
+                and not self._closed
+            ):
+
+                self._block(
+                    name,
+                    PipelineError(
+                        "Worker cancelled unexpectedly"
+                    )
+                )
 
             raise
 
@@ -222,9 +240,6 @@ class CollectorPipeline:
 
         self._tasks[name] = task
 
-        # Retrieve exceptions to avoid silent
-        # unhandled-task warnings.
-
         def completed(finished):
 
             if not finished.cancelled():
@@ -234,9 +249,6 @@ class CollectorPipeline:
         task.add_done_callback(completed)
 
     async def _recover_remote(self):
-
-        # Serialize recovery with local state
-        # changes, not with ordinary RAM admission.
 
         async with self._handoff:
 
@@ -272,6 +284,10 @@ class CollectorPipeline:
                 await self.spool.confirm_remote_ack(
                     acknowledged
                 )
+
+        if self._fatal_error is not None:
+
+            return
 
         self._remote_ready = True
 
@@ -349,12 +365,31 @@ class CollectorPipeline:
 
             self._rejected += 1
 
-            # Caller retains ownership of data
-            # rejected by the RAM buffer.
-
             raise
 
         self._accepted += 1
+
+    @staticmethod
+    def _verify_enqueue(batch, result):
+
+        if (
+            not isinstance(result, dict)
+
+            or result.get("batch_id")
+                != batch.batch_id
+
+            or result.get("measurement_count")
+                != batch.count
+
+            or type(result.get("sequence"))
+                is not int
+
+            or result["sequence"] < 1
+        ):
+
+            raise PipelineError(
+                "Invalid SQLite enqueue confirmation"
+            )
 
     async def _spool_worker(self):
 
@@ -372,21 +407,46 @@ class CollectorPipeline:
 
                 try:
 
-                    # Mandatory handoff barrier.
-                    #
-                    # PostgreSQL worker cannot obtain
-                    # a newly queued batch until RAM
-                    # acknowledgement is completed.
-
                     async with self._handoff:
 
-                        await self.spool.enqueue(
+                        # Register ownership before
+                        # starting SQLite enqueue.
+                        #
+                        # Do not clear ownership when
+                        # an operation raises an error.
+
+                        if self._pending_handoff_id is None:
+
+                            self._pending_handoff_id = (
+                                batch.batch_id
+                            )
+
+                        elif (
+                            self._pending_handoff_id
+                            != batch.batch_id
+                        ):
+
+                            raise PipelineError(
+                                "RAM handoff identity conflict"
+                            )
+
+                        result = await self.spool.enqueue(
                             batch
+                        )
+
+                        self._verify_enqueue(
+                            batch,
+                            result
                         )
 
                         await self.buffer.acknowledge(
                             batch.batch_id
                         )
+
+                        # Clear the barrier only after
+                        # successful RAM acknowledgement.
+
+                        self._pending_handoff_id = None
 
                     self._spooled += batch.count
 
@@ -402,6 +462,8 @@ class CollectorPipeline:
                     break
 
                 except asyncio.CancelledError:
+
+                    # Keep pending handoff identity.
 
                     raise
 
@@ -421,6 +483,12 @@ class CollectorPipeline:
                     await self.buffer.retry(
                         batch.batch_id
                     )
+
+                    # The general lock is released.
+                    # The pending UUID remains protected.
+                    # Older batches can still be drained.
+
+                    self._wake.set()
 
                     await asyncio.sleep(
                         self._retry_delay(attempt)
@@ -476,9 +544,27 @@ class CollectorPipeline:
 
                     await self._recover_remote()
 
+                if self._fatal_error is not None:
+
+                    return
+
                 async with self._handoff:
 
                     batch = await self.spool.peek()
+
+                    # Never send the current RAM-owned
+                    # batch to PostgreSQL.
+                    #
+                    # Earlier batches remain eligible.
+
+                    if (
+                        batch is not None
+
+                        and batch.batch_id
+                            == self._pending_handoff_id
+                    ):
+
+                        batch = None
 
                 if batch is None:
 
@@ -489,8 +575,9 @@ class CollectorPipeline:
 
                     continue
 
-                # Do not hold the handoff barrier
-                # while waiting for PostgreSQL.
+                if self._fatal_error is not None:
+
+                    return
 
                 result = (
                     await self.sequence.save_batch(
@@ -504,6 +591,18 @@ class CollectorPipeline:
                 )
 
                 async with self._handoff:
+
+                    # Additional defensive check
+                    # before deleting the local batch.
+
+                    if (
+                        batch.batch_id
+                        == self._pending_handoff_id
+                    ):
+
+                        raise PipelineError(
+                            "Cannot delete RAM-owned batch"
+                        )
 
                     await self.spool.acknowledge(
                         batch.sequence,
@@ -596,6 +695,10 @@ class CollectorPipeline:
                     )
 
                     continue
+
+                if self._fatal_error is not None:
+
+                    return
 
                 result = (
                     await self.sequence.acknowledge(
@@ -755,6 +858,14 @@ class CollectorPipeline:
             "fatal_error":
                 self._fatal_error,
 
+            "handoff_pending": (
+                self._pending_handoff_id
+                is not None
+            ),
+
+            "pending_handoff_id":
+                self._pending_handoff_id,
+
             "ram": ram,
             "sqlite": sqlite,
 
@@ -836,12 +947,12 @@ class CollectorPipeline:
 
             ram = await self.buffer.get_status()
 
-            if not ram["empty"]:
+            if (
+                not ram["empty"]
 
-                # Preserve live workers and RAM.
-                # Caller may retry shutdown later.
-                # Never report successful shutdown
-                # while RAM still owns data.
+                or self._pending_handoff_id
+                    is not None
+            ):
 
                 return {
                     "closed": False,
@@ -849,6 +960,9 @@ class CollectorPipeline:
                     "ram_drained": False,
 
                     "shutdown_blocked": True,
+
+                    "pending_handoff_id":
+                        self._pending_handoff_id,
 
                     "ram": ram
                 }
@@ -890,6 +1004,12 @@ class CollectorPipeline:
             "version": self.version,
 
             "ram_to_sqlite_barrier": True,
+
+            "handoff_uuid_protection": True,
+
+            "handoff_protection_across_retries": True,
+
+            "older_batches_can_drain": True,
 
             "sequential_postgres_writer": True,
 
